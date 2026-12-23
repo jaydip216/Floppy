@@ -181,6 +181,7 @@ class PlaybackReportingImporterTests(TestCase):
         movie = Movie.objects.get(pk=item.movie_set.get(user=self.user).pk)
         play = movie.plays.get()
         self.assertEqual(play.end_date.microsecond, 123456)
+        self.assertEqual(play.session_seconds, 120)
         self.assertEqual(play.external_id.count("hash:"), 1)
 
         # Re-uploading the same export does not create a second play.
@@ -748,6 +749,7 @@ class LibraryBackfillImportTests(TestCase):
         movie = item.movie_set.get(user=self.user)
         play = movie.plays.get()
         self.assertEqual(play.external_id, "jellyfin-library-backfill:jf-item")
+        self.assertIsNone(play.session_seconds)
 
         # Running again does not duplicate the single backfilled play.
         counts, warnings = JellyfinPlaybackReportingImporter(

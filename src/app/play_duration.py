@@ -6,6 +6,13 @@ from datetime import UTC, timedelta
 RUNTIME_UNKNOWN_AIRED = 999998
 
 
+def movie_play_minutes(seconds, runtime):
+    """Use time spent for measured sessions, falling back to runtime for unmeasured plays."""
+    if seconds is None:
+        return runtime
+    return max(1, (seconds + 30) // 60) if seconds else 0
+
+
 def video_play_seconds(position, runtime, *, observed=None, estimated=None, evidence=()):
     """Resolve per-play evidence consistently, retaining unknown versus zero."""
     if observed is not None:

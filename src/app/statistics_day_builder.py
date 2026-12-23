@@ -19,6 +19,7 @@ from app.play_duration import (
     boardgame_recorded_minutes,
     elapsed_minutes,
     elapsed_minutes_by_hour,
+    movie_play_minutes,
     play_minutes,
     video_play_seconds,
 )
@@ -166,7 +167,7 @@ def _fetch_overlap_rows(
 
 _MOVIE_STAT_FIELDS = (
     "id", "end_date", "start_date", "created_at", "status", "score", "item_id",
-    "item__source", "item__runtime_minutes", "item__genres", "item__release_datetime",
+    "item__source", "item__runtime_minutes", "item__genres", "item__release_datetime", "session_seconds",
 )
 
 
@@ -205,7 +206,7 @@ def _movie_stat_rows(user, start, end):
         .values(
             "stat_tracker_id", "end_date", "stat_start", "created_at", "stat_status", "stat_score",
             "stats_item_id", "movie__item__source", "movie__item__runtime_minutes",
-            "movie__item__genres", "movie__item__release_datetime",
+            "movie__item__genres", "movie__item__release_datetime", "session_seconds",
         )
     )
     return legacy.union(watches, all=True)
@@ -1614,8 +1615,8 @@ def build_stats_for_day(
                     _mark_streak(
                         MediaTypes.MOVIE.value, f"item:{row['item_id']}"
                     )
-                runtime_minutes = _safe_runtime_minutes(
-                    row.get("item__runtime_minutes")
+                runtime_minutes = movie_play_minutes(
+                    row.get("session_seconds"), _safe_runtime_minutes(row.get("item__runtime_minutes")),
                 )
                 _add_hour(MediaTypes.MOVIE.value, activity_dt, runtime_minutes)
                 if runtime_minutes > 0:

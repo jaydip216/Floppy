@@ -58,6 +58,7 @@ class BaseWebhookProcessor:
     # `Episode.entry_source` for rows this processor creates. Subclasses set
     # their provider name.
     SOURCE_LABEL = ""
+    _movie_session_seconds = None
 
     MEDIA_TYPE_MAPPING = {
         "Episode": MediaTypes.TV.value,
@@ -191,7 +192,8 @@ class BaseWebhookProcessor:
             movie.save()
             if event and played:
                 play = app.models.MoviePlay.objects.create(
-                    movie=movie, end_date=movie.end_date, entry_source=self.SOURCE_LABEL
+                    movie=movie, end_date=movie.end_date, entry_source=self.SOURCE_LABEL,
+                    session_seconds=movie.session_seconds,
                 )
                 external_references.bind_source_play(event, play)
 
@@ -1872,6 +1874,7 @@ class BaseWebhookProcessor:
         movie_instances = app.models.Movie.objects.filter(item=movie_item, user=user)
         current_instance = select_preferred_activity_entry(movie_instances)
         movie_played = self._is_played(payload)
+        seconds = self._movie_session_seconds if payload.get("Event") == "Stop" else None
 
         progress = 1 if movie_played else 0
         now = self._get_played_at(payload) or self._event_now()
@@ -1907,6 +1910,8 @@ class BaseWebhookProcessor:
             return movie_item
 
         if current_instance and current_instance.status != Status.COMPLETED.value:
+            if seconds is not None:
+                current_instance.session_seconds = (current_instance.session_seconds or 0) + seconds
             current_instance.progress = progress
 
             if movie_played:
@@ -1960,6 +1965,7 @@ class BaseWebhookProcessor:
                 live_playback.close_resume_point_without_play(user.id, movie_item.id)
             else:
                 new_movie = app.models.Movie(
+                    session_seconds=seconds,
                     item=movie_item,
                     user=user,
                     progress=progress,
