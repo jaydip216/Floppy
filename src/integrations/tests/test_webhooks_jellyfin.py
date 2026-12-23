@@ -127,6 +127,7 @@ class JellyfinWebhookTests(TestCase):
         ).get(pk=original.pk))["runtime_minutes"], 158)
         stats = build_stats_for_day(self.user.pk, timezone.localdate(replay.history_end))
         self.assertEqual(stats["daily_minutes_by_type"]["movie"], 4)
+        self.assertEqual(stats["totals"]["minutes_by_type"]["movie"], 4)
 
     @patch("app.providers.tmdb.movie")
     def test_unfinished_replay_and_repeated_stop_count_elapsed_once(self, mock_movie):
@@ -154,6 +155,7 @@ class JellyfinWebhookTests(TestCase):
         self.assertEqual(_build_movie_entry(row)["runtime_minutes"], 4)
         stats = build_stats_for_day(self.user.pk, timezone.localdate(row.start_date))
         self.assertEqual(stats["daily_minutes_by_type"]["movie"], 4)
+        self.assertEqual(stats["totals"]["minutes_by_type"]["movie"], 4)
 
     def test_invalid_token(self):
         """Test webhook with invalid token returns 401."""

@@ -1605,8 +1605,8 @@ def build_stats_for_day(
                 activity_dt,
             )
 
-            activity_dt = (
-                row.get("end_date") or row.get("start_date") or row.get("created_at")
+            runtime_minutes = movie_play_minutes(
+                row.get("session_seconds"), _safe_runtime_minutes(row.get("item__runtime_minutes")),
             )
             if activity_dt and day_start <= activity_dt < day_end:
                 plays_by_type[MediaTypes.MOVIE.value] += 1
@@ -1615,9 +1615,6 @@ def build_stats_for_day(
                     _mark_streak(
                         MediaTypes.MOVIE.value, f"item:{row['item_id']}"
                     )
-                runtime_minutes = movie_play_minutes(
-                    row.get("session_seconds"), _safe_runtime_minutes(row.get("item__runtime_minutes")),
-                )
                 _add_hour(MediaTypes.MOVIE.value, activity_dt, runtime_minutes)
                 if runtime_minutes > 0:
                     daily_minutes_by_type[MediaTypes.MOVIE.value] += runtime_minutes
@@ -1632,11 +1629,9 @@ def build_stats_for_day(
                     if item_id:
                         missing_credit_candidate_item_ids.add(item_id)
 
-            play_end = row.get("end_date")
+            # A measured partial session contributes time even before completion.
+            play_end = activity_dt if row.get("session_seconds") is not None else row.get("end_date")
             if play_end and day_start <= play_end < day_end:
-                runtime_minutes = _safe_runtime_minutes(
-                    row.get("item__runtime_minutes")
-                )
                 if runtime_minutes > 0:
                     minutes_by_type[MediaTypes.MOVIE.value] += runtime_minutes
                     if not _add_genres(
