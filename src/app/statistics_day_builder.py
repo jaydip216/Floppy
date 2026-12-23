@@ -1631,30 +1631,29 @@ def build_stats_for_day(
 
             # A measured partial session contributes time even before completion.
             play_end = activity_dt if row.get("session_seconds") is not None else row.get("end_date")
-            if play_end and day_start <= play_end < day_end:
-                if runtime_minutes > 0:
-                    minutes_by_type[MediaTypes.MOVIE.value] += runtime_minutes
-                    if not _add_genres(
-                        movie_genres, row.get("item__genres"), runtime_minutes
-                    ):
-                        missing_genres += 1
-                        item_id = row.get("item_id")
-                        if item_id:
-                            missing_genre_item_ids.add(item_id)
-                    _add_decade(
-                        movie_decades,
-                        row.get("item__release_datetime"),
-                        runtime_minutes,
-                    )
-                    _update_top_played(
-                        MediaTypes.MOVIE.value,
-                        row.get("item_id"),
-                        row.get("id"),
-                        minutes=runtime_minutes,
-                        plays=1,
-                        episode_count=0,
-                        activity_dt=play_end,
-                    )
+            if play_end and day_start <= play_end < day_end and runtime_minutes > 0:
+                minutes_by_type[MediaTypes.MOVIE.value] += runtime_minutes
+                if not _add_genres(
+                    movie_genres, row.get("item__genres"), runtime_minutes
+                ):
+                    missing_genres += 1
+                    item_id = row.get("item_id")
+                    if item_id:
+                        missing_genre_item_ids.add(item_id)
+                _add_decade(
+                    movie_decades,
+                    row.get("item__release_datetime"),
+                    runtime_minutes,
+                )
+                _update_top_played(
+                    MediaTypes.MOVIE.value,
+                    row.get("item_id"),
+                    row.get("id"),
+                    minutes=runtime_minutes,
+                    plays=1,
+                    episode_count=0,
+                    activity_dt=play_end,
+                )
 
     if MediaTypes.ANIME.value in active_media_types:
         anime_rows = (
