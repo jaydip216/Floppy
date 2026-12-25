@@ -58,6 +58,11 @@ from app.models.floppy_identity import (
 )
 from app.models.game_artwork import GameArtwork
 from app.models.item import Item
+from app.models.local_archive import (
+    ArchiveAsset,
+    ArchiveAssetUrl,
+    ArchiveEntry,
+)
 from app.models.manager import MediaManager
 from app.models.media import (
     ActiveAnimeManager,
@@ -75,10 +80,12 @@ from app.models.media import (
     Movie,
     MoviePlay,
 )
+from app.models.media_association import MediaAssociation
 from app.models.metadata_observation import MetadataFieldOverride, MetadataObservation
 from app.models.music import (
     Album,
     AlbumArtist,
+    AlbumMergeAlias,
     AlbumTracker,
     Artist,
     ArtistMember,
@@ -118,7 +125,11 @@ from app.models.tv import (
     Season,
 )
 from app.models.video import Video, VideoPlay
-from app.models.video_game_tag import VideoGameLink, VideoGameTag
+from app.models.video_game_tag import (
+    VideoGameLink,
+    VideoGameTag,
+    YouTubeApiMetadata,
+)
 from app.models.watch_state import (
     WatchState,
     WatchStateChange,
@@ -127,6 +138,7 @@ from app.models.watch_state import (
     WatchStateSequence,
     calculate_state_digest,
 )
+from app.models.watch_together import SharedWatch, TrustedWatcher
 
 __all__ = [
     "CREDITS_BACKFILL_VERSION",
@@ -139,9 +151,13 @@ __all__ = [
     "ActiveAnimeQuerySet",
     "Album",
     "AlbumArtist",
+    "AlbumMergeAlias",
     "AlbumTracker",
     "Anime",
     "ApplicationSettings",
+    "ArchiveAsset",
+    "ArchiveAssetUrl",
+    "ArchiveEntry",
     "Artist",
     "ArtistMember",
     "ArtistTracker",
@@ -186,6 +202,7 @@ __all__ = [
     "ItemTag",
     "Manga",
     "Media",
+    "MediaAssociation",
     "MediaManager",
     "MediaTypes",
     "MetadataBackfillField",
@@ -214,6 +231,7 @@ __all__ = [
     "RewatchAlreadyCompleteError",
     "RewatchCancellation",
     "Season",
+    "SharedWatch",
     "Sources",
     "StatisticsDirtyDay",
     "StatisticsSnapshot",
@@ -222,6 +240,7 @@ __all__ = [
     "Studio",
     "Tag",
     "Track",
+    "TrustedWatcher",
     "UserProviderCredential",
     "Video",
     "VideoGameLink",
@@ -232,6 +251,7 @@ __all__ = [
     "WatchStateChangeKind",
     "WatchStateOrigin",
     "WatchStateSequence",
+    "YouTubeApiMetadata",
     "build_episode_runtime_index",
     "calculate_state_digest",
     "prefill_episode_runtime_index",

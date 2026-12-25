@@ -286,7 +286,9 @@ from app.music_views import (
     music_artist_details,
     music_repair_status,
     music_track_details,
+    music_track_details_no_album,
     music_track_notes,
+    music_track_play,
     prefetch_artist_covers,
     prefetch_artist_relation_images,
     sync_artist_discography_view,
@@ -317,6 +319,7 @@ from app.providers import (
     services,
     tmdb,
 )
+from app.quick_dates import quick_progress_time
 from app.save_views import (
     episode_bulk_save,
     episode_drop,
@@ -347,6 +350,7 @@ from app.services import (
     anime_migration,
     bulk_episode_tracking,
     bulk_music_tracking,
+    manual_music,
     metadata_resolution,
 )
 from app.services import game_lengths as game_length_services
@@ -391,6 +395,8 @@ from app.statistics_views import (
     refresh_statistics,
     select_featured_person,
     statistics,
+    statistics_detail,
+    statistics_export_view,
     statistics_talent_fragment,
     update_statistics_compare_mode,
     update_statistics_media_types,
@@ -456,6 +462,15 @@ TRAKT_SERIES_GRAPH_MAX_POLLS = 12
 def serve_image_cache(request, token):
     """Serve an approved provider image from the public derived-data cache."""
     return image_cache.serve_cached_image(token, request)
+
+
+@login_not_required
+@require_GET
+def serve_local_archive(request, token):
+    """Serve retained artwork for a tracked entity without provider access."""
+    from app import local_archive
+
+    return local_archive.serve_archived_image(token, request)
 
 
 def home(request):
@@ -893,6 +908,10 @@ def progress_edit(request, media_type, instance_id):
                 increase_kwargs["watch_operation_id"] = request.POST.get(
                     "watch_operation_id"
                 )
+            media.quick_time = quick_progress_time(
+                request.headers.get("X-Timezone"),
+                keep_instant=False,
+            )
             media.increase_progress(**increase_kwargs)
         except ValidationError:
             return HttpResponseBadRequest("Invalid watch operation")
@@ -1526,17 +1545,59 @@ def _create_manual_podcast_show(request, form):
     return redirect("create_entry")
 
 
+def _create_manual_music(request, form):
+    """Create a music track with its manual Artist, optional Album and Track."""
+    item = form.save(commit=False)
+    updated_request = request.POST.copy()
+    updated_request.update({"source": item.source, "media_id": item.media_id})
+    if updated_request.get("progress") in (None, ""):
+        updated_request["progress"] = "0"
+    media_form = get_form_class(item.media_type)(updated_request, user=request.user)
+    if not media_form.is_valid():
+        logger.error(media_form.errors.as_json())
+        helpers.form_error_messages(media_form, request)
+        return redirect("create_entry")
+
+    try:
+        item, _music = manual_music.save_manual_music(
+            user=request.user,
+            item_form=form,
+            tracker_form=media_form,
+            item=item,
+        )
+    except manual_music.ManualMusicError as error:
+        logger.exception("Manual music validation failed")
+        for field, messages_for_field in error.errors.items():
+            for message in messages_for_field:
+                messages.error(request, f"{field}: {message}")
+        return redirect("create_entry")
+    except IntegrityError:
+        logger.exception("Manual music could not be created")
+        messages.error(
+            request,
+            gettext("This music entry already exists in the database."),
+        )
+        return redirect("create_entry")
+
+    msg = gettext("%(value_1)s added successfully.") % {"value_1": item}
+    messages.success(request, msg)
+    logger.info(msg)
+    return redirect("create_entry")
+
+
 @require_http_methods(["GET", "POST"])
 def create_entry(request):
     """Return the form for manually adding media items."""
     if request.method == "GET":
-        media_types = MediaTypes.values
         return render(
             request,
             "app/create_entry.html",
             {
-                "media_types": media_types,
-                "default_status": helpers.default_status_for_new_entry(),
+                "manual_entry_props": {
+                    "csrfToken": get_token(request),
+                    "loading": gettext("Loading..."),
+                    "retry": gettext("Try again"),
+                },
             },
         )
 
@@ -1550,6 +1611,9 @@ def create_entry(request):
 
     if form.cleaned_data["media_type"] == MediaTypes.PODCAST.value:
         return _create_manual_podcast_show(request, form)
+
+    if form.cleaned_data["media_type"] == MediaTypes.MUSIC.value:
+        return _create_manual_music(request, form)
 
     # Try to save the item
     try:
@@ -2258,7 +2322,9 @@ __all__ = [
     "music_artist_details",
     "music_repair_status",
     "music_track_details",
+    "music_track_details_no_album",
     "music_track_notes",
+    "music_track_play",
     "openlibrary",
     "parse_date",
     "person_detail",
@@ -2301,6 +2367,8 @@ __all__ = [
     "song_save",
     "static",
     "statistics",
+    "statistics_detail",
+    "statistics_export_view",
     "statistics_talent_fragment",
     "stats",
     "studio_detail",

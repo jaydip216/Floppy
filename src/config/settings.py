@@ -11,6 +11,7 @@ import sys
 import tempfile
 import warnings
 import zoneinfo
+from importlib.util import find_spec
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -200,12 +201,30 @@ if not SECRET_KEY:
         raise ImproperlyConfigured(msg)
 
 
+# Durable local archive of tracked media. When enabled, image caching is
+# effectively on and tracked artwork is protected from stale cleanup and Clear
+# Cache; disabling it restores the saved image-cache preference without
+# deleting archived files. See docs/architecture/local-archive.md.
+LOCAL_ARCHIVE = config("LOCAL_ARCHIVE", default=False, cast=bool)
+LOCAL_ARCHIVE_BATCH_SIZE = config(
+    "LOCAL_ARCHIVE_BATCH_SIZE",
+    default=by_tier(25, 50, 100),
+    cast=int,
+)
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config("DEBUG", default=False, cast=bool)
 ENABLE_DEBUG_TOOLBAR = DEBUG and config(
     "ENABLE_DEBUG_TOOLBAR",
     default=True,
     cast=bool,
+)
+# django_browser_reload is a dev-group dependency the Docker image never
+# installs, so DEBUG alone must not enable it.
+ENABLE_BROWSER_RELOAD = (
+    DEBUG
+    and config("ENABLE_BROWSER_RELOAD", default=True, cast=bool)
+    and find_spec("django_browser_reload") is not None
 )
 DEBUG_TOOLBAR_INCLUDE_TEMPLATES_PANEL = config(
     "DEBUG_TOOLBAR_INCLUDE_TEMPLATES_PANEL",
@@ -365,6 +384,8 @@ SPECTACULAR_SETTINGS = {
 
 if ENABLE_DEBUG_TOOLBAR:
     INSTALLED_APPS.append("debug_toolbar")
+if ENABLE_BROWSER_RELOAD:
+    INSTALLED_APPS.append("django_browser_reload")
 
 # Performance instrumentation: thresholded request and task summaries.
 PERF_LOG_ENABLED = config("PERF_LOG_ENABLED", default=True, cast=bool)
@@ -488,6 +509,8 @@ if not _CELERY_PROCESS:
 
 if ENABLE_DEBUG_TOOLBAR:
     MIDDLEWARE.insert(0, "debug_toolbar.middleware.DebugToolbarMiddleware")
+if ENABLE_BROWSER_RELOAD:
+    MIDDLEWARE.append("django_browser_reload.middleware.BrowserReloadMiddleware")
 
 # YAMTRACK_* env names stay readable as a fallback for pre-rename deployments.
 FLOPPY_AUTO_LOGIN_USERNAME = config(
@@ -1485,6 +1508,14 @@ GOOGLE_BOOKS_API_KEY = config(
     default=secret("GOOGLE_BOOKS_API_KEY_FILE", ""),
 )
 
+# Optional YouTube Data API key. Without one, Floppy reads a video's category
+# and keywords from the watch page as before; with one it also asks the
+# official API for video topics and languages, 50 videos per request.
+YOUTUBE_API_KEY = config(
+    "YOUTUBE_API_KEY",
+    default=secret("YOUTUBE_API_KEY_FILE", ""),
+)
+
 # RapidAPI key for OpenCritic game scores. No default: the free plan's daily
 # quota belongs to one account, so every install brings its own key.
 OPENCRITIC_API_KEY = config(
@@ -1749,6 +1780,7 @@ if os.environ.get("FLOPPY_PROCESS_ROLE") == "interactive":
 else:
     CELERY_IMPORTS = (
         "app.tasks_game_groups",
+        "app.tasks_local_archive",
         "integrations.tasks._change_log",
         "integrations.tasks._jellyfin_collection",
         "integrations.tasks._jellyfin_pull",
@@ -1841,12 +1873,15 @@ if not CELERY_TASK_SOFT_TIME_LIMIT:
 # those keys in ascending order, so it drains "celery" first and "celery:9" last.
 # Lower number == higher priority. Keep these ordered accordingly; assigning 9 to
 # interactive work strands it behind every background batch.
-CELERY_TASK_PRIORITY_INTERACTIVE = 0
+# Media server webhooks alone take 0: a play goes ahead of everything waiting,
+# including other work a page is waiting on.
+CELERY_TASK_PRIORITY_WEBHOOK = 0
+CELERY_TASK_PRIORITY_INTERACTIVE = 1
 CELERY_TASK_PRIORITY_FOLLOWUP = 3
-# A background Statistics sync yields to webhooks (0) but, on the minimal-tier
+# A background Statistics sync yields to webhooks and page refreshes but, on the minimal-tier
 # combined worker, still drains ahead of FOLLOWUP imports and backfills: at 3 a
 # chunk of the old refresh run could wait behind them indefinitely (#1272).
-CELERY_TASK_PRIORITY_STATISTICS_SYNC = 1
+CELERY_TASK_PRIORITY_STATISTICS_SYNC = 2
 CELERY_TASK_PRIORITY_DEFAULT = 5
 CELERY_TASK_PRIORITY_BACKGROUND = 9
 # Celery copies task_default_priority onto every task before it consults the
@@ -2018,15 +2053,15 @@ CELERY_TASK_ROUTES = {
     # interactive worker at top priority — never behind imports or backfills.
     "Process media server webhook": {
         "queue": "interactive",
-        "priority": CELERY_TASK_PRIORITY_INTERACTIVE,
+        "priority": CELERY_TASK_PRIORITY_WEBHOOK,
     },
     "Process Stremio playback webhook": {
         "queue": "interactive",
-        "priority": CELERY_TASK_PRIORITY_INTERACTIVE,
+        "priority": CELERY_TASK_PRIORITY_WEBHOOK,
     },
     "Process Stremio tracker event": {
         "queue": "interactive",
-        "priority": CELERY_TASK_PRIORITY_INTERACTIVE,
+        "priority": CELERY_TASK_PRIORITY_WEBHOOK,
     },
     # Fill-in artwork resolution for the home-page playback card; keeps the
     # HTTP request path free of provider calls.
@@ -2232,6 +2267,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "Cleanup image cache",
         "schedule": crontab(hour=4, minute=0),
     },
+    # A missed tracking signal or a failed fetch is repaired here. Startup and
+    # every tracked-item write also queue a deduplicated run.
+    "reconcile_local_archive": {
+        "task": "Reconcile local archive",
+        "schedule": crontab(hour=2, minute=45),
+    },
     "purge_expired_discover_caches": {
         "task": "Purge expired Discover caches",
         "schedule": crontab(hour=4, minute=15),
@@ -2352,6 +2393,16 @@ CELERY_BEAT_SCHEDULE = {
     "backfill_youtube_game_tags": {
         "task": "Backfill YouTube game tags",
         "schedule": 60 * 30,  # 20 videos per run keeps requests to YouTube slow
+    },
+    "backfill_podcast_categories": {
+        "task": "Backfill podcast categories",
+        "schedule": 60 * 30,  # 10 feeds per run keeps requests to podcast hosts slow
+    },
+    "refresh_youtube_api_metadata": {
+        "task": "Refresh YouTube API metadata",
+        # Rows refresh at 20 days and are deleted at 30, so every 6 hours is
+        # plenty and keeps each run to a few quota units.
+        "schedule": 60 * 60 * 6,
     },
     "backfill_youtube_video_runtimes": {
         "task": "Backfill YouTube video runtimes",

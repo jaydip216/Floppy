@@ -27,7 +27,13 @@ from rest_framework import views as drf_views
 from rest_framework.response import Response
 
 from api.sync_projection import serialize_sync_episodes
-from app import backdrops, history_cache, local_covers, metadata_utils
+from app import (
+    backdrops,
+    custom_metadata,
+    history_cache,
+    local_covers,
+    metadata_utils,
+)
 from app.activity_builders import (
     _get_game_lengths_refresh_lock,
     _queue_game_lengths_refresh,
@@ -62,6 +68,7 @@ from app.services.metadata_sync import (
     season_sync_episode_items,
     sync_podcast_show_from_rss,
 )
+from app.services.sync_lock import state_transaction
 from app.statistics import (
     get_activity_data,
     get_media_type_distribution,
@@ -1676,6 +1683,15 @@ class MediaDetailView(drf_views.APIView):
                 ).first()
             )
 
+        if (
+            top_level_item
+            and custom_metadata.locked_fields(top_level_item)
+            and not custom_metadata.uses_custom_display(top_level_item, user)
+        ):
+            media_metadata = custom_metadata.build_provider_overlay_metadata(
+                media_metadata, top_level_item
+            )
+
         data = {
             "media_metadata": media_metadata,
             "user_medias": user_medias,
@@ -2245,7 +2261,14 @@ class MediaConsumptionEntryDetailView(drf_views.APIView):
         consumption._pending_entry_rating = pending_rating
 
         try:
-            consumption.save()
+            if isinstance(consumption, MoviePlay) and "end_date" in validated_body:
+                # The movie keeps its latest play's date, as in the web editor.
+                with state_transaction(request.user.pk):
+                    movie = consumption.movie
+                    movie.set_play_date(consumption, consumption.end_date)
+                    movie.save(update_fields=["end_date"])
+            else:
+                consumption.save()
         except Exception:
             logger.exception(HTTP.BAD_REQUEST.phrase)
             return Response(
@@ -2821,7 +2844,9 @@ class MediaSyncView(drf_views.APIView):
                 )
             else:
                 item_fields["image"] = local_covers.provider_image_update(item_fields["image"])
-                Item.objects.filter(pk=item.pk).update(**item_fields)
+                Item.objects.filter(pk=item.pk).update(
+                    **{**item_fields, **custom_metadata.locked_columns(item)}
+                )
                 item.refresh_from_db()
 
             sync_warnings, _preferred_provider_synced = enrich_synced_item(
@@ -4186,7 +4211,9 @@ class MediaSeasonSyncView(drf_views.APIView):
                 )
             else:
                 item_fields["image"] = local_covers.provider_image_update(item_fields["image"])
-                Item.objects.filter(pk=item.pk).update(**item_fields)
+                Item.objects.filter(pk=item.pk).update(
+                    **{**item_fields, **custom_metadata.locked_columns(item)}
+                )
                 item.refresh_from_db()
 
             sync_warnings, _preferred_provider_synced = enrich_synced_item(

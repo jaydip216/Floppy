@@ -5,6 +5,7 @@ import { Button, Host, NavigationStack, RNHostView, ScrollView, Toggle, Toolbar,
 import { disabled, ignoreSafeArea, interactiveDismissDisabled, toggleStyle } from '@expo/ui/swift-ui/modifiers';
 import { useVerticalBarEdgeIOS } from 'expo-status-bar';
 import { useDevicePose } from '../data/useDevicePose';
+import { NavigableSheetScrollView } from '../../../frontend/ui/SheetCard';
 
 // The iOS sheet header may place its close control in the Duo's system rail;
 // its body reapplies the app's safe-area insets separately.
@@ -21,7 +22,15 @@ export function SheetContainer({ modifiers = [], dismissGuarded = false, prevent
   return <BottomSheet {...props} modifiers={[horizontal, ...guard, ...modifiers]} />;
 }
 // A SwiftUI scroll view keeps its offset when the sheet changes detents on iOS.
-export function SheetBodyScrollView({ children, contentContainerStyle, testID }) {
+export function SheetBodyScrollView({ children, contentContainerStyle, testID, navigation, back }) {
+  // Navigable Statistics sheets restore the parent offset on Back. SwiftUI's
+  // scroll host does not expose that offset to the React presentation.
+  // Out of flow: in flow, a tall body is measured as the sheet's own height and
+  // the SwiftUI host grows to it, leaving nothing to scroll.
+  if (navigation) return <View style={{ flex: 1 }}>
+    <NavigableSheetScrollView back={back} testID={testID} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+      contentContainerStyle={contentContainerStyle} nestedScrollEnabled>{children}</NavigableSheetScrollView>
+  </View>;
   return <Host style={{ flex: 1 }}>
     <ScrollView testID={testID}>
       <RNHostView matchContents={{ vertical: true }}>
@@ -53,7 +62,7 @@ export function SheetHost({ nativeClose, onClose, railItems, railValue, onRailCh
   // the old one removes it (or the view itself) on disappearing, and the body stops responding or
   // shows blank. Keying the stack on the item count mounts a fresh body with its own views instead.
   // Callers also keep the list fixed while a sheet is open (TrackPresentation's trackRailItems).
-  const itemCount = rail ? railItems.length : 0;
+  const itemCount = (rail ? railItems.length : 0) + railButtons.length;
   // The system owns the rail's dynamically changing status-bar exclusion zone.
   return <NavigationStack key={`rail-${itemCount}`} modifiers={[bottom]}><Toolbar modifiers={[bottom]}>
     {content}
@@ -67,7 +76,7 @@ export function SheetHost({ nativeClose, onClose, railItems, railValue, onRailCh
         <Toggle label={item.label} systemImage={item.icon} isOn={item.value === railValue}
           onIsOnChange={() => onRailChange?.(item.value)} modifiers={[toggleStyle('button')]} />
       </ToolbarItem>)}
-      {railButtons.map(item => <ToolbarItem key={item.key} placement="primaryAction">
+      {railButtons.map(item => <ToolbarItem key={item.key} placement={item.placement || 'primaryAction'}>
         <Button label={item.label} systemImage={item.systemImage} onPress={item.onPress}
           modifiers={item.disabled ? [disabled(true)] : undefined} />
       </ToolbarItem>)}

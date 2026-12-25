@@ -10,6 +10,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import OperationalError
@@ -271,6 +272,16 @@ class SchemaUpgradeTests(StatisticsSyncTestCase):
             "music_album_details": {"artist_id": 1, "artist_slug": "artist", "album_id": 2, "album_slug": "album"},
             "podcast_show_detail": {"show_id": 3},
             "image_cache": {"token": "token"},
+            "floppy_identity_detail": {"kind": "tv", "public_id": "fe0a0701-dc75-437f-ab50-4e86aa84c301"},
+            **{
+                name: {"source": "tmdb", "media_id": "1", "title": "t", "season_number": 2, **extra}
+                for name, extra in (
+                    ("season_details", {}),
+                    ("anime_season_details", {}),
+                    ("episode_details", {"episode_number": 3}),
+                    ("anime_episode_details", {"episode_number": 3}),
+                )
+            },
             "person_detail": {"source": "openlibrary", "person_id": "OL1A", "name": "author"},
         }
         for name, kwargs in routes.items():
@@ -972,7 +983,9 @@ class SliceBoundTests(StatisticsSyncTestCase):
 
         self.assertEqual(result["status"], "continued")
         self.assertEqual(result["published"], {})
-        waiting.assert_called_with("interactive", 0)
+        waiting.assert_called_with(
+            "interactive", settings.CELERY_TASK_PRIORITY_INTERACTIVE
+        )
         self.assertTrue(StatisticsDirtyDay.objects.filter(user=self.user).exists())
 
         with patch(
@@ -1027,6 +1040,7 @@ class SliceBoundTests(StatisticsSyncTestCase):
         self.assertNotIn("slowest_range=-", line)
 
 
+@override_settings(TEST_RUN_HISTORY_REFRESH=True)
 class HighlightHistoryDayTests(StatisticsSyncTestCase):
     def test_a_day_built_for_a_highlight_is_kept_for_the_next_range(self):
         from app import history_cache_day_builder
@@ -1140,11 +1154,15 @@ class ReconcilerTests(StatisticsSyncTestCase):
         self.assertEqual(statistics_sync.users_needing_sync(), [self.user.id])
 
     def test_midnight_rollover_is_found_without_any_change(self):
-        self.full_sync()
-        self.assertEqual(statistics_sync.users_needing_sync(), [])
+        # Midday, so a run that crosses the real midnight cannot go stale by itself.
+        # The next one, so it is never before the sweep setUp requested on the real clock.
+        today = (timezone.localtime() + timedelta(days=1)).replace(hour=12)
+        with patch("django.utils.timezone.now", return_value=today):
+            self.full_sync()
+            self.assertEqual(statistics_sync.users_needing_sync(), [])
         generation = self.state().generation
 
-        tomorrow = timezone.now() + timedelta(days=1)
+        tomorrow = today + timedelta(days=1)
         with patch("django.utils.timezone.now", return_value=tomorrow):
             self.assertEqual(statistics_sync.users_needing_sync(), [self.user.id])
             result = self.full_sync()

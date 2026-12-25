@@ -467,14 +467,15 @@ class SettingsCardsBrowserTests(SerialStaticLiveServerTestCase):
     def test_clz_file_import_fallback_without_bundle(self):
         self.context.route("**/static/ui/mountFileImport-*", lambda route: route.abort())
         self.page.goto(f"{self.live_server_url}/settings/providers/clz?tab=import")
-        expect(self.page.get_by_label("Import as")).to_be_visible()
+        # The server fallback is revealed after a four-second CSS delay.
+        expect(self.page.get_by_label("Import as")).to_be_visible(timeout=15000)
         expect(self.page.locator('input[name="clz_export"]')).to_be_visible()
         expect(self.page.get_by_role("button", name="Import", exact=True)).to_be_visible()
 
     def test_account_connection_fallback_without_bundle(self):
         self.context.route("**/static/ui/AccountConnection-*", lambda route: route.abort())
         self.page.goto(f"{self.live_server_url}/settings/providers/audiobookshelf?tab=connection")
-        expect(self.page.get_by_label("Base URL")).to_be_visible()
+        expect(self.page.get_by_label("Base URL")).to_be_visible(timeout=15000)
         expect(self.page.get_by_label("API token")).to_be_visible()
         expect(self.page.get_by_role("button", name="Connect", exact=True)).to_be_visible()
 
@@ -754,6 +755,7 @@ class SettingsCardsBrowserTests(SerialStaticLiveServerTestCase):
             self.page.goto(f"{self.live_server_url}/settings/providers/{slug}?tab=overview")
             expect(self.page.locator("[data-provider-root][data-react-mounted=true]")).to_have_count(1)
             rows = self.page.locator('[data-testid="provider-overview"]').get_by_role("link")
+            expect(rows).to_have_count(len(titles))
             self.assertEqual([row.get_attribute("aria-label") for row in rows.all()], titles)
             self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"))
             self.assertEqual(self.page.locator('[data-testid="provider-page"]').count(), 1)
@@ -775,6 +777,26 @@ class SettingsCardsBrowserTests(SerialStaticLiveServerTestCase):
         current = page.get_by_role("tab", name="Activity")
         expect(current).to_have_attribute("aria-selected", "true")
         # Sub-pixel rounding can leave a fraction of a pixel outside the row.
+        expect(current).to_be_in_viewport(ratio=0.95)
+        self.assertEqual(self.errors, [])
+
+    def test_current_tab_stays_in_view_when_the_settings_frame_mounts_last(self):
+        """The frame moves the page into itself; the tab row must keep its place."""
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        held = []
+
+        def hold(route):
+            held.append(route)
+
+        self.page.route("**/static/ui/mountSettingsView-*.js", hold)
+        self.page.goto(f"{self.live_server_url}/settings/providers/plex?tab=activity")
+        current = self.page.get_by_test_id("provider-page").get_by_role("tab", name="Activity")
+        # Sub-pixel rounding can leave a fraction of a pixel outside the row.
+        expect(current).to_be_in_viewport(ratio=0.95)
+        frame = self.page.locator("[data-settings-view-root]")
+        self.assertIsNone(frame.get_attribute("data-react-mounted"))
+        held.pop().continue_()
+        expect(frame).to_have_attribute("data-react-mounted", "true")
         expect(current).to_be_in_viewport(ratio=0.95)
         self.assertEqual(self.errors, [])
 

@@ -39,8 +39,9 @@ import {
   reorderListItems,
   runDiscoverAction,
   saveArtwork,
+  saveItemMetadata,
   saveScore,
-  saveTrack,
+  saveTrack, searchPeople,
   setDiscoverHidden,
   setTags,
   toggleList,
@@ -359,6 +360,15 @@ function TrackAction({ action, onClose, railTabs = false, activeTab, onTabChange
     setTabs(current => updateTab(current, 'metadata', tab => ({ ...tab, imageUrl })));
   }
 
+  async function saveMetadataValues(values) {
+    const metadataTab = tabs.find(tab => tab.id === 'metadata');
+    const itemId = metadataTab?.itemId;
+    if (!itemId) throw new Error('This title cannot be edited yet.');
+    await saveItemMetadata(itemId, values);
+    await retryTabs();
+    emitMediaCardChange({ identity, source: 'metadata', tracked: true });
+  }
+
   async function toggleDiscover(hidden, itemId) {
     await setDiscoverHidden(itemId, hidden);
     setTabs(current => updateTab(current, 'discover', tab => ({ ...tab, hidden })));
@@ -376,6 +386,7 @@ function TrackAction({ action, onClose, railTabs = false, activeTab, onTabChange
 
   return <TrackDialog
     onShareLink={url => shareLink(url).catch(() => {})}
+    onSearchPeople={searchPeople}
     open
     embedded
     grouped
@@ -409,6 +420,7 @@ function TrackAction({ action, onClose, railTabs = false, activeTab, onTabChange
     onTagToggle={toggleTag}
     onTagCreate={addTag}
     onArtworkSave={saveArtworkUrl}
+    onMetadataSave={saveMetadataValues}
     onDiscoverToggle={toggleDiscover} />;
 }
 
@@ -590,6 +602,7 @@ const SlotCard = React.memo(function SlotCard({
 export default function MediaCardSlot({
   items = [],
   onProgressUpdate,
+  onRate,
   onOpenDetail,
   onOpenLink,
   readOnly = false,
@@ -663,6 +676,9 @@ export default function MediaCardSlot({
     if (!hasMediaCardTransport()) return;
     try {
       await saveScore(item.model.identity, score);
+      // The host surface may need the saved rating (Home reloads the row the
+      // card came from, so a filtered row drops the item just rated).
+      try { await onRate?.(item, score); } catch (error) { /* the rating itself saved */ }
     } catch (error) {
       setRatings(current => {
         const next = { ...current };

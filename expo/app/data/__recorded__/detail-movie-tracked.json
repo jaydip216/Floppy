@@ -260,6 +260,14 @@
   "rating_visibility": {},
   "read_only": false,
   "related_sections": [],
+  "related_supported_categories": [
+    "collections",
+    "sequels",
+    "prequels",
+    "similar",
+    "related",
+    "remakes"
+  ],
   "relationships": [],
   "score_chips": [
     {
@@ -307,6 +315,7 @@
       "streaming": "STREAMING",
       "unknown": "Unknown"
     },
+    "personal_media": [],
     "platform_counts": {},
     "promotion": {
       "fields": [
@@ -328,11 +337,20 @@
         "release_date"
       ]
     },
+    "related_media": {
+      "rows": [],
+      "source": {
+        "media_id": "9400201",
+        "media_type": "movie",
+        "source": "tmdb"
+      }
+    },
     "studio_detail_keys": [
       "studios",
       "companies"
     ],
     "studios_linked": [],
+    "video_game": null,
     "watch_provider_region": "UNSET",
     "watch_providers": null
   },
@@ -373,8 +391,10 @@
   "title": "Sample Movie",
   "tracking": {
     "max_progress": 1,
+    "max_progress_volumes": null,
     "notes": "",
     "progress": 1,
+    "progress_volumes": null,
     "review_contains_spoilers": false,
     "review_visibility": "private",
     "score": 7.0,
@@ -399,11 +419,13 @@
         "source": "tmdb"
       },
       "max_progress": 1,
+      "max_progress_volumes": null,
       "media_type": "movie",
       "notes": "",
       "progress": 1,
       "progress_is_percentage": false,
       "progress_unit": null,
+      "progress_volumes": null,
       "reading_time": null,
       "review_contains_spoilers": false,
       "review_visibility": "private",

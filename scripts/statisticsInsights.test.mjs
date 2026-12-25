@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeDays, activityInsight, formatMinutes, ratingInsight, statusInsight, streakInsight, initialStreakKind, streakDrilldown } from '../frontend/ui/statisticsInsights.mjs';
+import { activeDays, activityInsight, dailyActivityMetric, formatDailyMinutes, formatMinutes, ratingInsight, statusInsight, streakInsight, initialStreakKind, streakDrilldown, timeShare } from '../frontend/ui/statisticsInsights.mjs';
 import { mergeSummary, streaksFromRuns } from '../frontend/ui/statisticsSummaryMerge.mjs';
 
 const rate = (unit, total) => ({ unit, total, per_year: total, per_month: total / 12, per_day: total / 365 });
@@ -30,11 +30,40 @@ test('overlapping activity runs count each day once', () => {
   assert.equal(activeDays(['tv', 'book'], insights.types), 5);
 });
 
+test('daily composition uses the full calendar range for all and selected types', () => {
+  const all = activityInsight(insights, [], { totalMinutes: 1800, rangeDays: 30 });
+  assert.equal(all.daily, '1h');
+  assert.deepEqual(all.mix.map(row => [row.kind, row.daily, row.share]), [
+    ['tv', '40m', '66.7%'], ['book', '20m', '33.3%'],
+  ]);
+  const selected = activityInsight(insights, ['book'], { totalMinutes: 600, rangeDays: 30 });
+  assert.equal(selected.daily, '20m');
+  assert.equal(selected.mix[0].share, '100%');
+  assert.equal(activityInsight(insights, [], { totalMinutes: 0, rangeDays: 0 }).mix.length, 0);
+});
+
+test('fractional daily contributions and small shares remain visible', () => {
+  assert.equal(formatDailyMinutes(0.5), '30s');
+  assert.equal(formatDailyMinutes(59.999), '1h');
+  assert.equal(formatDailyMinutes(0.001), '<1s');
+  assert.equal(timeShare(1, 2000), '<0.1%');
+  const metric = dailyActivityMetric({ minutes: 15 }, 30, 1800);
+  assert.equal(metric.metricLabel, '30s');
+  assert.equal(metric.dailyShare, '0.8%');
+  assert.equal(metric.barValue, 15 / 1800);
+  assert.equal(dailyActivityMetric({ minutes: 15 }, 0, 0).metricLabel, '0m');
+});
+
 test('mixed units fall back to hours, and short ranges drop long periods', () => {
   const mixed = activityInsight(insights, ['tv', 'book'], { totalMinutes: 1800, rangeDays: 30 });
-  assert.deepEqual(mixed.columns, ['Hours']);
-  assert.deepEqual(mixed.rows.map(row => row.key), ['per_day']);
-  assert.equal(mixed.habits.find(row => row.key === 'active-share').value, '5 of 30 (17%)');
+  assert.equal(mixed.activeDays, 5);
+  assert.deepEqual(mixed.figures.slice(0, 2).map(figure => figure.key), ['active-days', 'active-day']);
+  assert.equal(mixed.figures[0].value, '5 of 30');
+  // Figures never restate the daily average in hours.
+  assert.deepEqual(mixed.figures.filter(figure => figure.key.startsWith('Hours')), []);
+  const tv = activityInsight(insights, ['tv'], { totalMinutes: 1200, rangeDays: 30 });
+  assert.ok(tv.figures.length > 0);
+  assert.deepEqual(tv.figures.filter(figure => figure.key.startsWith('Hours')), []);
 });
 
 test('the overall rating counts add up by title, not by type average', () => {
@@ -44,6 +73,21 @@ test('the overall rating counts add up by title, not by type average', () => {
   assert.equal(model.unrated, 2);
   assert.deepEqual(model.types.map(type => [type.kind, type.average]), [['tv', '5.0'], ['book', '1.0']]);
   assert.deepEqual(ratingInsight(insights, ['tv']).types, []);
+});
+
+test('rating bars retain exact fractions and distinguish zero from unrated', () => {
+  const data = { scaleMax: 5, types: {
+    game: { total: 5, scoreCount: 4, exactScores: [[0, 1], [2.5, 2], [4.25, 1]] },
+    movie: { total: 1, scoreCount: 1, exactScores: [[2.5, 1]] },
+  } };
+  const model = ratingInsight(data, []);
+  assert.equal(model.scored, 5);
+  assert.equal(model.unrated, 1);
+  assert.deepEqual(model.bars.filter(bar => bar.count), [
+    { value: 0, count: 1 }, { value: 2.5, count: 3 }, { value: 4.25, count: 1 },
+  ]);
+  assert.deepEqual(ratingInsight(data, ['movie']).bars.filter(bar => bar.count), [{ value: 2.5, count: 1 }]);
+  assert.deepEqual(ratingInsight({ scaleMax: 10, types: {} }, []).bars, []);
 });
 
 test('status totals add the selected types', () => {

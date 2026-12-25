@@ -439,6 +439,59 @@ class MediaDetailsViewTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.genres, ["Comedy", "Romance"])
 
+    @patch("app.providers.services.get_media_metadata")
+    def test_manga_detail_shows_volume_progress_beside_chapters(
+        self,
+        mock_get_metadata,
+    ):
+        mock_get_metadata.return_value = {
+            "media_id": "volume-detail",
+            "title": "Volume Manga",
+            "media_type": MediaTypes.MANGA.value,
+            "source": Sources.MAL.value,
+            "source_url": "https://myanimelist.net/manga/volume-detail",
+            "image": "http://example.com/image.jpg",
+            "synopsis": "Test synopsis",
+            "max_progress": 64,
+            "max_progress_volumes": 10,
+            "genres": [],
+            "details": {},
+            "related": {},
+            "cast": [],
+            "crew": [],
+            "studios_full": [],
+        }
+        item = Item.objects.create(
+            media_id="volume-detail",
+            source=Sources.MAL.value,
+            media_type=MediaTypes.MANGA.value,
+            title="Volume Manga",
+            image="http://example.com/image.jpg",
+        )
+        Manga.objects.create(
+            item=item,
+            user=self.user,
+            status=Status.IN_PROGRESS.value,
+            progress=20,
+            progress_volumes=3,
+        )
+
+        response = self.client.get(
+            reverse(
+                "media_details",
+                kwargs={
+                    "source": Sources.MAL.value,
+                    "media_type": MediaTypes.MANGA.value,
+                    "media_id": item.media_id,
+                    "title": "volume-manga",
+                },
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Progress: 20/64", html=False)
+        self.assertContains(response, "Vol. 3/10", html=False)
+
     @patch("app.providers.services.session.get")
     def test_media_details_renders_service_unavailable_page_when_tmdb_is_unreachable(
         self,
@@ -669,7 +722,7 @@ class MediaDetailsViewTests(TestCase):
             content,
         )
         self.assertIn(
-            'class="inline-flex h-11 w-full items-center justify-center rounded-xl border border-[var(--color-surface-border)] bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm transition-colors duration-200 hover:bg-[var(--color-surface-muted)] cursor-pointer md:size-11 md:w-11"',
+            'class="inline-flex h-11 w-full items-center justify-center ui-corner border border-[var(--color-surface-border)] bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm transition-colors duration-200 hover:bg-[var(--color-surface-muted)] cursor-pointer md:size-11 md:w-11"',
             content,
         )
         self.assertIn("Add to tracker", content)
@@ -9623,7 +9676,7 @@ class MediaDetailsViewTests(TestCase):
             content,
         )
         self.assertIn(
-            '@click="open = !open"',
+            "data-detail-season-picker-root",
             content,
         )
         self.assertEqual(content.count('aria-label="Select season"'), 2)
@@ -9824,7 +9877,7 @@ class MediaDetailsViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
         self.assertIn(
-            'class="mb-3 flex flex-col items-center justify-between gap-y-4 md:mb-1 md:flex-row md:gap-y-0"',
+            'class="detail-season-switcher mb-3 flex flex-col items-center justify-between gap-y-4 md:mb-1 md:flex-row md:gap-y-0"',
             content,
         )
         self.assertIn(
@@ -9832,6 +9885,9 @@ class MediaDetailsViewTests(TestCase):
             content,
         )
         self.assertEqual(content.count('aria-label="Select season"'), 2)
+        # The shared React picker mounts over these two hosts (phone and desktop)
+        # and reads its options from the season links they carry.
+        self.assertEqual(content.count("data-detail-season-picker-root"), 2)
         history_buttons = re.findall(
             r'<button[^>]*aria-label="View play history"[^>]*>.*?</button>',
             content,

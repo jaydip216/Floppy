@@ -44,6 +44,14 @@ MOVED = {
         match_corrections._move_relations,
         "ListRecommendation",
     ),
+    "app.MediaAssociation.source_item": (
+        match_corrections._move_media_associations,
+        "MediaAssociation",
+    ),
+    "app.MediaAssociation.target_item": (
+        match_corrections._move_media_associations,
+        "MediaAssociation",
+    ),
     "integrations.ExternalReference.corrected_item": (
         external_references.save_correction,
         "corrected_item",
@@ -74,6 +82,10 @@ NOT_MOVED_BECAUSE = {
     "app.MetadataProviderPreference.item": (
         "Chooses whose metadata to show for that exact item; it does not "
         "describe the corrected title."
+    ),
+    "app.SharedWatch.item": (
+        "Names the title two people logged together. A correction changes only the "
+        "corrector's copy, and the other person's copy keeps the original item."
     ),
     "lists.ListActivity.item": "A log of past list edits: history, not state.",
     "integrations.SourcePlaybackEvent.source_item": "The original source Item of a delivered play is immutable.",

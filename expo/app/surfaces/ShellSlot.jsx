@@ -86,7 +86,7 @@ const GLYPHS = {
   Anime: '\u2726', Manga: '\u25a4', Games: '\u25c6', Books: '\u25a4',
   Comics: '\u25a4', 'Board Games': '\u25c6', Music: '\u266b', Podcasts: '\u25c9',
   'TV Seasons': '\u25a4', Videos: '\u25b6', Calendar: '\u25a6', Collection: '\u25a3',
-  Custom: '\uff0b', History: '\u25f7', Lists: '\u2630', Progress: '\u25d4', Statistics: '\u25a5',
+  Custom: '\uff0b', History: '\u25f7', Lists: '\u2630', Progress: '\u25d4', Ratings: '\u2605', Statistics: '\u25a5',
   Tags: '#', Appearance: '\u263e', Settings: '\u2699', Logout: '\u21e5',
 };
 
@@ -191,10 +191,11 @@ export default function ShellSlot({
       return undefined;
     }
     let cancelled = false;
+    const controller = new AbortController();
     // Saved views change on other devices, so read them again each time the menu opens;
     // a menu that is already drawn stays up while it refreshes.
     setNavStatus(current => (current === 'ready' ? current : 'loading'));
-    auth.request('/api/v1/user/navigation/')
+    auth.request('/api/v1/user/navigation/', { signal: controller.signal })
       .then(model => {
         if (cancelled) return;
         // A host that is not a Floppy server (for example Metro's own dev page) answers with HTML.
@@ -211,7 +212,7 @@ export default function ShellSlot({
         setNavError(error);
         setNavStatus('error');
       });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [session, navAttempt, open]);
 
   // Guided setup: the same state the web uses for its "Finish setting up" chip.
@@ -239,7 +240,8 @@ export default function ShellSlot({
     }
   };
 
-  const model = serverModel ? markActive(withGlyphs(serverModel), activeHref) : null;
+  const model = serverModel && modelSession === session
+    ? markActive(withGlyphs(serverModel), activeHref) : null;
   const routeMediaType = activeHref.match(/^\/medialist\/([^/?#]+)/)?.[1];
   // The type the user last picked wins on every screen (as on web); the page's own type is only the fallback.
   const searchType = lastSubmittedType || serverModel?.lastSearchType || pageType || routeMediaType || 'all';
@@ -281,7 +283,8 @@ export default function ShellSlot({
         <Button label="Retry" tone="surface" onPress={() => setNavAttempt(value => value + 1)} />
       </View>
     ) : null}
-    {model ? <Sidebar model={model} pins={pins} palette={adaptivePalette}
+    {/* Logout belongs to the device even before the server supplies navigation. */}
+    <Sidebar model={model} pins={pins} palette={adaptivePalette}
       labels={SIDEBAR_LABELS}
       renderIcon={renderNativeIcon}
       onNavigate={openItem}
@@ -292,9 +295,12 @@ export default function ShellSlot({
       onLogout={() => {
         setOpen(false);
         setSignOutError('');
-        signOut().catch(error => setSignOutError(error?.message || 'Could not sign out. Try again.'));
+        signOut().catch(error => {
+          setSignOutError(error?.message || 'Could not sign out. Try again.');
+          setOpen(true);
+        });
       }}
-      showLogo={false} /> : null}
+      showLogo={false} />
     {signOutError ? <Text accessibilityRole="alert" style={styles.navErrorText}>{signOutError}</Text> : null}
   </>;
   const content = wizardOpen

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Button } from '../../../frontend/ui/Button';
 import { HistoryActivityCalendar } from '../../../frontend/ui/HistoryFeed';
 import { MediaCard } from '../../../frontend/ui/MediaCard';
@@ -14,6 +14,7 @@ import { brightAccent } from './brightAccent';
 import { renderMonthYearWheels, renderNumberWheel, renderTimeWheels } from './TrackDatePanels';
 import { ListsForm } from '../../../frontend/ui/ListsFormView';
 import { getActiveAuthSession } from '../data/authSession';
+import { subscribePlaybackChanges } from '../data/playbackTransport';
 import { AdaptivePresentationSheet, renderBrowseSheet } from '../components/AdaptivePresentationSheet';
 import { TrackPresentation } from './TrackPresentation';
 import { withIdentityFooter } from './TrackIdentityFooter';
@@ -108,10 +109,11 @@ import {
   loadEpisodeRuntime,
   loadTrackTabs,
   saveArtwork,
+  saveItemMetadata,
   saveCriteria,
   saveFavorite,
   saveScore,
-  saveTrack,
+  saveTrack, searchPeople,
   setDiscoverHidden,
   setTags,
   toggleList,
@@ -541,6 +543,21 @@ export function useDetailFeatures({ model, ready, dataReady, refresh, optimistic
     });
     return () => { cancelled = true; };
   }, [enabled, identity, identityKey, headerStamp, canRequest]);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let cancelled = false;
+    let revision = 0;
+    const refresh = () => {
+      const request = ++revision;
+      loadCheckIn(identity).then(next => {
+        if (!cancelled && request === revision) setCheckin(next?.actions || []);
+      }).catch(() => {});
+    };
+    const unsubscribe = subscribePlaybackChanges(refresh);
+    const appState = AppState.addEventListener('change', value => { if (value === 'active') refresh(); });
+    return () => { cancelled = true; unsubscribe(); appState?.remove(); };
+  }, [enabled, identity]);
 
   // Older servers lack the capability flag; keep their existing discovery path
   // without holding the detail page on an optional external service.
@@ -1317,6 +1334,7 @@ export function useDetailFeatures({ model, ready, dataReady, refresh, optimistic
       {({ railTabs }) => <View style={{ flex: 1 }}>
     <TrackDialog
       onShareLink={url => shareLink(url).catch(() => {})}
+    onSearchPeople={searchPeople}
       grouped
       renderSelectPicker={renderSelectRowPicker}
       renderMonthYearWheels={renderMonthYearWheels}
@@ -1353,6 +1371,14 @@ export function useDetailFeatures({ model, ready, dataReady, refresh, optimistic
       onArtworkSave={async imageUrl => {
         if (!track.identity || !imageUrl) return;
         await saveArtwork(track.identity, imageUrl);
+        reload(RELOAD_SCOPES.all, { artwork: true });
+      }}
+      onMetadataSave={async values => {
+        const metadataTab = (track.tabs || []).find(tab => tab.id === 'metadata');
+        const itemId = metadataTab?.itemId;
+        if (!itemId) throw new Error('This title cannot be edited yet.');
+        await saveItemMetadata(itemId, values);
+        await retryTabs();
         reload(RELOAD_SCOPES.all, { artwork: true });
       }}
       onDiscoverToggle={(itemId, hidden) => setDiscoverHidden(itemId, hidden)} />

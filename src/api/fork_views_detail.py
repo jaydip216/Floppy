@@ -15,7 +15,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import views as drf_views
 from rest_framework.response import Response
 
-from app import carousel, favorites
+from app import carousel, custom_metadata, favorites
 from app import models as app_models
 from app.activity_builders import (
     _build_detail_activity_state,
@@ -34,7 +34,12 @@ from app.detail_builders import (
     build_book_formats,
     build_detail_link_sections,
 )
-from app.detail_related import enrich_detail_related_cards, enrich_detail_seasons
+from app.detail_related import (
+    enrich_detail_related_cards,
+    enrich_detail_seasons,
+    related_category,
+    supported_related_categories,
+)
 from app.detail_secondary_props import (
     game_group_links,
     genre_library_counts,
@@ -48,7 +53,10 @@ from app.helpers import current_entry_key
 from app.models import CollectionEntry, Episode, Item, MediaTypes
 from app.providers import manual, rottentomatoes, services, tmdb
 from app.services import metadata_fields, metadata_resolution, youtube_game_watch
-from app.services.metadata_fallback import stored_metadata_fallback
+from app.services.metadata_fallback import (
+    stored_metadata_fallback,
+    with_stored_book_details,
+)
 from app.services.rewatch_progress import rewatch_state_payload
 from app.tag_views import build_detail_tag_sections
 from app.templatetags.app_tags import (
@@ -147,7 +155,7 @@ def _owned_entries(user, item):
 _nonempty_list = nonempty_list
 
 
-def _tracking_entries(viewer, item, *, public_view, can_write, media_type, tracked=None, season_metadata=None):
+def _tracking_entries(viewer, item, *, public_view, can_write, media_type, tracked=None, season_metadata=None, metadata=None):
     """Return bounded actual consumptions, separate from the audit change log.
 
     ``tracked`` is the row the page already loaded; it is reused rather than
@@ -208,6 +216,13 @@ def _tracking_entries(viewer, item, *, public_view, can_write, media_type, track
                 entry.max_progress = maximum
     else:
         app_models.BasicMedia.objects.annotate_max_progress(entries, item.media_type)
+    max_progress_volumes = None
+    if item.media_type == app_models.MediaTypes.MANGA.value:
+        max_progress_volumes = (metadata or {}).get("max_progress_volumes")
+        if max_progress_volumes is None:
+            max_progress_volumes = getattr(item, "provider_volume_count", None)
+        for entry in entries:
+            entry.max_progress_volumes = max_progress_volumes
     results = []
     for entry in entries:
         physical = item if entry.item_id == item.pk else entry.item
@@ -226,10 +241,12 @@ def _tracking_entries(viewer, item, *, public_view, can_write, media_type, track
             "display_score": _primitive(viewer.scale_score_for_display(entry.score)) if viewer.ratings_enabled else None,
             "scale_max": viewer.rating_scale_max,
             "progress": entry.progress,
+            "progress_volumes": getattr(entry, "progress_volumes", None),
             "formatted_progress": getattr(entry, "formatted_progress", None),
             "progress_unit": getattr(entry, "progress_unit", ""),
             "progress_is_percentage": getattr(entry, "progress_is_percentage", False),
             "max_progress": getattr(entry, "max_progress", None),
+            "max_progress_volumes": getattr(entry, "max_progress_volumes", None),
             "completed_episode_count": entry.completed_episode_count if item.media_type in {"tv", "season"} else None,
             "reading_time": getattr(entry, "reading_time", None),
             "start_date": _primitive(entry.start_date), "end_date": _primitive(entry.end_date),
@@ -247,7 +264,7 @@ _primitive = primitive
 
 
 def _secondary_detail(
-    metadata, item, source, media_type, route_media_type, viewer, book_formats, *, language,
+    metadata, item, source, media_type, route_media_type, viewer, book_formats, *, language, can_write,
 ):
     """Project the web detail sidebar without rendering HTML or doing writes."""
     authors = []
@@ -339,7 +356,17 @@ def _secondary_detail(
         if media_type == "game"
         else {"franchise": [], "collection": []}
     )
+    from app.services.media_associations import (
+        personal_media_for_item,
+        related_media_detail,
+    )
+    from app.services.video_game_associations import video_game_detail
+
     return {
+        "related_media": related_media_detail(viewer, item) if can_write else None,
+        "personal_media": personal_media_for_item(viewer, item)
+        if can_write and not getattr(viewer, "is_demo", False) else [],
+        "video_game": video_game_detail(viewer, item) if can_write else None,
         "details": _primitive(details),
         "display_details": display_details,
         "labels": sidebar_labels(),
@@ -501,6 +528,36 @@ def _child_row(raw, *, media_type, parent_media_type, source, media_id, public_v
     }
 
 
+def _apply_edited_comic_issue_titles(metadata, source):
+    """Prefer an issue's edited title over the provider's placeholder name."""
+    for key in ("issues", "episodes"):
+        rows = metadata.get(key)
+        if not isinstance(rows, list) or not rows:
+            continue
+        media_ids = [
+            str(row["media_id"])
+            for row in rows
+            if isinstance(row, dict) and row.get("media_id")
+        ]
+        if not media_ids:
+            continue
+        items = {
+            str(item.media_id): item
+            for item in Item.objects.filter(
+                source=source,
+                media_type=MediaTypes.COMIC_ISSUE.value,
+                media_id__in=media_ids,
+            )
+        }
+        updated = []
+        for row in rows:
+            item = items.get(str(row.get("media_id"))) if isinstance(row, dict) else None
+            title = custom_metadata.edited_title(item) if item else None
+            updated.append({**row, "title": title} if title else row)
+        metadata = {**metadata, key: updated}
+    return metadata
+
+
 def _gallery_slide(gallery, name):
     """One slide of a detail carousel, or an empty dict when it has none."""
     return (gallery or {}).get(name) or {}
@@ -651,9 +708,9 @@ class DetailPageView(drf_views.APIView):
             youtube_watch_pending = (
                 can_show_youtube_watch and youtube_game_watch.request_game_backfill(viewer, item)
             )
+            watch = youtube_game_watch.cached_watched_for_game(viewer, item) if can_show_youtube_watch else None
             response = Response({
-                "youtube_watch": youtube_game_watch.cached_watched_for_game(viewer, item)
-                if can_show_youtube_watch else None,
+                "youtube_watch": watch,
                 "youtube_watch_pending": youtube_watch_pending,
             })
             response["Cache-Control"] = "private, no-store"
@@ -735,8 +792,15 @@ class DetailPageView(drf_views.APIView):
             metadata = stored_metadata_fallback(item, include_children=stored_detail)
 
         metadata = dict(metadata) if isinstance(metadata, dict) else {}
+        metadata = with_stored_book_details(metadata, item)
         rt_metadata = (provider_metadata or {}) if detail_type == "season" else metadata
         rt_season_number = season_number if detail_type == "season" else None
+        if item is not None and custom_metadata.locked_fields(item):
+            # Edits made on top of a provider display apply here too; the
+            # viewer's private field selection below still wins for video.
+            metadata = custom_metadata.build_provider_overlay_metadata(metadata, item)
+        if media_type == MediaTypes.COMIC.value:
+            metadata = _apply_edited_comic_issue_titles(metadata, source)
         if selection:
             metadata = metadata_fields.apply_metadata_fields(
                 metadata, selection, detail_kind=identity.kind
@@ -876,7 +940,7 @@ class DetailPageView(drf_views.APIView):
                     continue
                 cards = [card for entry in _nonempty_list(entries) if (card := _media_card(entry, public_view=public_view, viewer=viewer, can_write=can_write))]
                 if cards:
-                    related_sections.append({"id": key, "label": section_labels.get(key, key.replace("_", " ").title()), "items": cards})
+                    related_sections.append({"id": key, "category": related_category(key, media_type), "label": section_labels.get(key, key.replace("_", " ").title()), "items": cards})
 
         person_rows = _build_detail_person_rows(metadata, item=item)
         people = {
@@ -1015,7 +1079,10 @@ class DetailPageView(drf_views.APIView):
             "status": getattr(tracked, "status", None),
             "score": getattr(tracked, "score", None),
             "progress": progress,
+            "progress_volumes": getattr(tracked, "progress_volumes", None),
             "max_progress": metadata.get("max_progress"),
+            "max_progress_volumes": metadata.get("max_progress_volumes")
+            or getattr(item, "provider_volume_count", None),
             "notes": getattr(tracked, "notes", ""),
             "review_visibility": getattr(tracked, "review_visibility", "private"),
             "review_contains_spoilers": bool(
@@ -1039,6 +1106,7 @@ class DetailPageView(drf_views.APIView):
             viewer, item, public_view=public_view, can_write=can_write, media_type=media_type,
             tracked=tracked,
             season_metadata=metadata if detail_type == "season" else None,
+            metadata=metadata,
         )
         is_authenticated = bool(viewer)
         layout_family = {
@@ -1117,12 +1185,13 @@ class DetailPageView(drf_views.APIView):
             },
             "secondary": _secondary_detail(
                 metadata, item, source, detail_type, media_type,
-                scope_viewer, book_formats, language=preference_language,
+                scope_viewer, book_formats, language=preference_language, can_write=can_write,
             ),
             "sections": sections,
             "score_chips": _primitive(score_chips),
             "tag_sections": _primitive(tag_sections),
             "related_sections": related_sections,
+            "related_supported_categories": supported_related_categories(media_type),
             "people": people,
             "children": children,
             "providers": providers,

@@ -253,9 +253,11 @@ export function StatisticsSummaryCards({ model, labels, palette, renderSheet, on
   // The streak sheet is navigable (C-SHEET-NAV): which media type it has drilled into lives here,
   // beside the presenter that draws the header, so the title and Back always match the body.
   const [streakKind, setStreakKind] = useState(null);
+  const [interestDetail, setInterestDetail] = useState(null);
   const openInsight = kind => model.insights ? () => {
     setInsight(kind);
     setStreakKind(kind === 'streak' ? initialStreakKind(model) : null);
+    setInterestDetail(null);
     setInsightOpen(true);
   } : undefined;
   const copy = mergeLabels(labels);
@@ -336,14 +338,19 @@ export function StatisticsSummaryCards({ model, labels, palette, renderSheet, on
   const drilled = insight === 'streak' ? streakDrilldown(model, streakKind) : null;
   const sheet = insight && {
     open: insightOpen,
-    title: drilled ? drilled.title : INSIGHT_TITLES[insight],
+    preserveScroll: insight === 'rating' || insight === 'activity',
+    // Composition rows need room together on native; the web card sizes itself.
+    snapPoints: insight === 'activity' ? ['full'] : undefined,
+    title: interestDetail?.title || (drilled ? drilled.title : INSIGHT_TITLES[insight]),
     subtitle: model.rankingRange || model.range?.label,
-    back: drilled ? { label: INSIGHT_TITLES.streak, onPress: () => setStreakKind(null) } : undefined,
+    back: interestDetail ? { label: INSIGHT_TITLES[insight], onPress: () => setInterestDetail(null) }
+      : drilled ? { label: INSIGHT_TITLES.streak, onPress: () => setStreakKind(null) } : undefined,
     onClose: () => setInsightOpen(false),
     onDismissed: () => { if (!insightOpen) setInsight(null); },
     children: <StatisticsInsightBody kind={insight} value={headlines[0]} caption={headlines[1]}
       model={model} palette={colors} onSelectHighlight={onSelectHighlight} Menu={Menu}
       streakKind={streakKind} onStreakKind={setStreakKind}
+      interestDetail={interestDetail} onInterestDetail={setInterestDetail}
       // The Expo sheet is the one that supplies its own presenter.
       variant={renderSheet ? 'native' : 'web'} />,
   };
@@ -415,6 +422,7 @@ export function StatisticsSummary({
   renderToolbarControls,
   renderRankingSheet,
   onActivityPreference,
+  exporter,
 }) {
   const colors = mergePalette(palette);
   const loading = Boolean(model.loading);
@@ -424,7 +432,7 @@ export function StatisticsSummary({
   const inlineToolbar = width >= 768 && !renderToolbarControls && !loading && !error && !empty;
   const toolbar = <StatisticsToolbar Menu={ToolbarMenu} renderControls={renderToolbarControls} model={model} labels={labels} palette={colors}
     onChangeRange={onChangeRange} onChangeMediaTypes={onChangeMediaTypes} comparison={comparison}
-    onCompareMode={onCompareMode} onRefresh={onRefresh} />;
+    onCompareMode={onCompareMode} onRefresh={onRefresh} exporter={exporter} renderSheet={renderRankingSheet} />;
   return <View style={[styles.root, renderToolbarControls && styles.rootWithRail]}>
     {!inlineToolbar ? toolbar : null}
     {error ? <StatisticsState kind="error" labels={labels} palette={colors} onRetry={onRetry} />
