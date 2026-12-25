@@ -427,6 +427,7 @@ class ConsoleNoiseFilterTests(SimpleTestCase):
             ("celery.worker.strategy", "Task app.tasks.x received"),
             ("django.server", '"GET /health/ HTTP/1.1" 200'),
             ("django.server", '"GET /ping/ HTTP/1.1" 200'),
+            ("django.server", '"GET /metrics HTTP/1.1" 200'),
         ):
             self.assertFalse(noise.filter(self._record(name, logging.INFO, message)))
 

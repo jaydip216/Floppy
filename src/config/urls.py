@@ -34,6 +34,7 @@ from app.media_list_entry_grouping_views import (
 from app.media_list_entry_grouping_views import (
     update_entry_grouping,
 )
+from app.metrics import metrics_view
 from users.views import CustomSignupView, CustomSocialSignupView
 
 handler400 = "app.error_views.bad_request"
@@ -111,6 +112,16 @@ urlpatterns = [
     path(
         "ping/",
         login_not_required(lambda request: JsonResponse({"status": "ok"})),
+    ),
+    path(
+        "metrics",
+        login_not_required(metrics_view),
+        name="metrics",
+    ),
+    path(
+        "metrics/",
+        login_not_required(metrics_view),
+        name="metrics_slash",
     ),
 ]
 

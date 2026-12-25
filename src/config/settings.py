@@ -471,11 +471,30 @@ MEMORY_HIGH_WATER_CEILING_RATIO = config(
 # force. Zero means retirement is disabled.
 GUNICORN_MAX_WORKER_MEMORY_BYTES = gunicorn_max_worker_memory_bytes()
 
+# Opt-in Prometheus exposition endpoint (/metrics). Disabled by default so
+# internet-exposed installs do not publish telemetry unintentionally.
+METRICS_ENABLED = config("METRICS_ENABLED", default=False, cast=bool)
+# Optional Bearer token required on /metrics (Authorization: Bearer <token>).
+METRICS_TOKEN = config("METRICS_TOKEN", default=secret("METRICS_TOKEN_FILE", ""))
+# Directory shared by Gunicorn and Celery workers for atomic per-PID snapshots.
+# Leave empty to export only the serving process's in-memory metrics.
+METRICS_MULTIPROC_DIR = config(
+    "METRICS_MULTIPROC_DIR",
+    default=config("PROMETHEUS_MULTIPROC_DIR", default=""),
+)
+METRICS_FLUSH_INTERVAL_SECONDS = config(
+    "METRICS_FLUSH_INTERVAL_SECONDS",
+    default=2.0,
+    cast=float,
+)
+
 MIDDLEWARE = [
     # Outermost by intent: the samples must bracket every other middleware's
     # allocations, not just the view's.
     "app.memory_envelope.MemoryHighWaterMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # Record full request latency, status, and exceptions when metrics are on.
+    "app.metrics.PrometheusMetricsMiddleware",
     # Keep rendered HTML out of the browser's heuristic cache so template fixes
     # actually reach iOS Safari and the installed PWA (#442)
     "app.middleware.NoStoreHtmlMiddleware",

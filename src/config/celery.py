@@ -4,6 +4,7 @@ import os
 from celery import Celery, Task, states
 from celery.exceptions import Ignore
 from celery.signals import (
+    task_postrun,
     task_prerun,
     worker_before_create_process,
     worker_init,
@@ -198,3 +199,40 @@ def _measure_child_memory_without_page_cache(**_kwargs):
     import billiard.pool
 
     billiard.pool.mem_rss = _child_anon_rss_kib
+
+
+@worker_process_init.connect
+def _reset_metrics_after_fork(**_kwargs):
+    """Start each Celery prefork child with a fresh metrics snapshot."""
+    from app import metrics
+
+    metrics.reset_for_fork()
+
+
+@task_prerun.connect
+def _record_task_start(task_id=None, task=None, **_kwargs):
+    """Record Celery task start count and timer when metrics are enabled."""
+    from app import metrics
+
+    metrics.record_celery_task_start(task_id, getattr(task, "name", None))
+
+
+@task_postrun.connect
+def _record_task_finish(task_id=None, task=None, state=None, **_kwargs):
+    """Record Celery task terminal state and runtime when metrics are enabled."""
+    from app import metrics
+
+    metrics.record_celery_task_finish(task_id, getattr(task, "name", None), state)
+
+
+@worker_shutting_down.connect
+def _retire_worker_metrics(**_kwargs):
+    """Fold cumulative Celery metrics into the rollover file on shutdown."""
+    import logging
+
+    try:
+        from app import metrics
+
+        metrics.flush_and_retire()
+    except Exception:  # diagnostics must never block a shutdown
+        logging.getLogger(__name__).debug("metrics retirement failed", exc_info=True)

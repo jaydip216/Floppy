@@ -80,6 +80,13 @@ class LoginRequiredConfigurationTests(TestCase):
         )
         self.assertIn(response.status_code, (200, 500))
 
+    def test_anonymous_metrics_endpoint_bypasses_login_gate(self):
+        """Prometheus /metrics must not redirect to the login gate."""
+        for path in ("/metrics", "/metrics/"):
+            response = self.client.get(path)
+            self.assertNotEqual(response.status_code, 302)
+            self.assertIn(response.status_code, (200, 401, 404))
+
     def test_anonymous_service_worker_returns_200(self):
         """Service worker script must remain accessible without authentication."""
         response = self.client.get(reverse("service_worker"))

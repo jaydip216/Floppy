@@ -152,7 +152,7 @@ class InteractiveMarkerTests(SimpleTestCase):
 
     def test_probe_paths_do_not_count_as_interactive_requests(self):
         """Health and liveness probes must not defer maintenance forever."""
-        for path in ("/health/", "/health/full/", "/ping/"):
+        for path in ("/health/", "/health/full/", "/ping/", "/metrics", "/metrics/"):
             for method in ("get", "head"):
                 with self.subTest(path=path, method=method):
                     request = getattr(self.request_factory, method)(
