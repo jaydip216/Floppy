@@ -9,7 +9,7 @@
   {{ media_type|media_type_readable_plural }} - Floppy
 {% endblock title %}
 
-{% block alphabet_filter %}{% alphabet_filter "filter-form" %}{% endblock alphabet_filter %}
+{% block alphabet_filter %}{% if not library_page_model.music %}{% alphabet_filter "filter-form" %}{% endif %}{% endblock alphabet_filter %}
 
 {% block content %}
   <div class="alphabet-surface" data-page-slot-scope>
@@ -135,6 +135,7 @@
 
   {% include "app/components/table_column_config_scripts.html" %}
 
+  {% if not library_page_model.music %}
   <script>
     (function() {
       const filterForm = document.getElementById('filter-form');
@@ -258,6 +259,7 @@
       });
     })();
   </script>
+  {% endif %}
 
   {% include "app/components/_release_year_fetch_js.html" %}
 

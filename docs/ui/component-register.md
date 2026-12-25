@@ -1073,6 +1073,7 @@ Song and podcast episode tracking uses the shared TrackDialog and TrackForm, wit
 
 ### MUSIC — Artist/album/track and podcast composition
 
+- `MusicLibrary` is fully React-owned for the default Music library on web and Expo. It composes the overview, track list, artist and album grids, history, detail and favourite controls. The advanced library coexists for saved filters and bulk operations. Keep the server slots as a fallback until equivalent controls and recovery exist. Chromium verified drill-down, direct entry with stored filters and boosted sidebar entry. Android Expo Go rendered the overview with captured data. iOS runtime remains unverified.
 - MusicView owns React page state, tabs and the two browser grid slots. It has no editor exports. MusicScreen supplies the four detail pages from shared MusicParts and its editor callbacks from Expo. Retire remaining platform-specific compositions when shared owners cover their live commands and browser fallbacks.
 - The Expo module keeps browse, row and editor adapters only. There are no Expo page copies to maintain. The album routing test checks the mounted page identity.
 - Composition verification with local props covers Chromium desktop and phone, Expo Go on iPhone 16 Pro and Duo cover, and Expo Go on Android API 35. Provider requests and full artist navigation remain separate.
