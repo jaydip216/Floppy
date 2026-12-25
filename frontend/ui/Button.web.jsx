@@ -2,13 +2,17 @@ import React from 'react';
 import { Icon } from './Icon';
 import { Spinner } from './Spinner';
 
-function buttonClasses({ tone, small, auto, flat, danger, secondary }) {
+// Top alignment keeps an icon or spinner from stretching the line, and so the button.
+const contentRow = { display: 'inline-flex', alignItems: 'center', gap: '0.375em', verticalAlign: 'top' };
+
+function buttonClasses({ tone, size, small, auto, flat, danger, secondary }) {
   let classes = 'ui-button';
   if (flat) classes += ' ui-button-flat';
   if (danger) classes += ' ui-button-danger';
   if (secondary) classes += ' ui-button-secondary';
   if (tone) classes += ` ui-button-tone-${tone}`;
   if (small) classes += ' ui-button-small';
+  if (size === 'sm' || size === 'lg') classes += ` ui-button-${size}`;
   if (auto) classes += ' ui-button-auto';
   return classes;
 }
@@ -40,12 +44,14 @@ export function Button({
   icon,
   expanded,
   iconOnly = false,
+  paddingX,
   ...props
 }) {
   const shared = width !== undefined || size !== undefined || onPress !== undefined || busy;
   const className = buttonClasses({
     tone,
-    small: shared ? size !== 'base' && size !== 'lg' : small,
+    size,
+    small: !shared && small,
     auto: shared ? width !== 'full' : auto,
     flat,
     danger,
@@ -57,10 +63,10 @@ export function Button({
   // spinner; the accessible name below stays the resting label.
   const shown = busy && typeof pendingLabel === 'string' ? pendingLabel : content;
   const spinnerColor = ['primary', 'danger-solid', 'danger-deep'].includes(tone) ? '#ffffff' : 'currentColor';
-  const body = busy ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375em' }}>
+  const body = busy ? <span style={contentRow}>
     <Spinner size={size === 'sm' ? 12 : 14} color={spinnerColor} />
     {shown}
-  </span> : icon ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375em' }}>
+  </span> : icon ? <span style={contentRow}>
     <span style={{ display: 'inline-flex', fontSize: '1em' }}><Icon spec={icon} /></span>
     {shown}
   </span> : shown;
@@ -68,10 +74,13 @@ export function Button({
   const { onClick: _legacyClick, ...rest } = props;
   const sharedStyle = shared
     ? {
-      // Mirror the native editor scale while retaining the browser theme and focus ring.
-      ...(size === 'lg' ? { minHeight: 48, fontSize: '1rem', lineHeight: 1.5, padding: '0.625rem 1rem' } : {}),
       ...(tone === 'surface' && !iconOnly ? { borderColor: 'var(--color-surface-border)' } : {}),
-      ...(palette?.radius ? { borderRadius: palette.radius } : {}),
+      // The button owns its corner (F-SHAPE); a screen's palette only rounds an icon-only control into a circle.
+      ...(iconOnly ? (palette?.radius ? { borderRadius: palette.radius } : {}) : { borderRadius: 'var(--button-radius, 6px)' }),
+      ...(paddingX === undefined ? {} : { paddingInline: paddingX }),
+      // A surface tone object fills the button with its own colour, as on native.
+      ...(tone === 'surface' && palette?.surface?.background
+        ? { background: palette.surface.background, borderColor: palette.surface.border, color: palette.surface.text } : {}),
       // A palette's own ghost tokens win over the stylesheet's bordered ghost, as they do on native.
       ...(tone === 'ghost' && palette?.ghost?.border ? { borderColor: palette.ghost.border } : {}),
       ...(tone === 'ghost' && palette?.ghost?.text ? { color: palette.ghost.text } : {}),

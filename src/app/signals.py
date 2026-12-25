@@ -23,7 +23,7 @@ from django.utils import timezone
 from django_celery_results.models import TaskResult
 
 from app import credits as credit_helpers
-from app import history_cache, statistics_cache
+from app import history_cache, statistics_cache, statistics_title_facts
 from app.discover import tab_cache as discover_tab_cache
 from app.history_cache_utils import HISTORY_LOGGING_STYLES
 from app.history_entry_builders import flat_anime_episode_watches
@@ -586,6 +586,56 @@ def sync_smart_lists_on_collection_change(sender, instance, **kwargs):
         items_to_sync.extend(related_show_items)
 
     _sync_owner_smart_lists_for_items(owner, items_to_sync)
+
+
+@receiver([post_save, post_delete], sender=TV)
+@receiver([post_save, post_delete], sender=Season)
+@receiver([post_save, post_delete], sender=Anime)
+@receiver([post_save, post_delete], sender=Movie)
+@receiver([post_save, post_delete], sender=Manga)
+@receiver([post_save, post_delete], sender=Book)
+@receiver([post_save, post_delete], sender=Comic)
+@receiver([post_save, post_delete], sender=ComicIssue)
+@receiver([post_save, post_delete], sender=Game)
+@receiver([post_save, post_delete], sender=BoardGame)
+@receiver([post_save, post_delete], sender=Music)
+@receiver([post_save, post_delete], sender=Podcast)
+@receiver([post_save, post_delete], sender=Episode)
+@receiver([post_save, post_delete], sender=ArtistTracker)
+@receiver([post_save, post_delete], sender=AlbumTracker)
+@receiver([post_save, post_delete], sender=PodcastShowTracker)
+def queue_local_archive_on_tracking_change(sender, instance, **kwargs):
+    """Queue a deduplicated archive reconcile after a tracking write commits."""
+    if kwargs.get("raw"):
+        return
+    from app import local_archive
+
+    if not local_archive.is_enabled():
+        return
+    from django.db import transaction
+
+    transaction.on_commit(local_archive.request_reconcile)
+
+
+@receiver(post_save, sender=Item)
+def queue_local_archive_on_item_artwork_change(
+    sender,
+    instance,
+    update_fields=None,
+    **kwargs,
+):
+    """Queue archive work when refreshed metadata changes an item's artwork."""
+    if kwargs.get("raw"):
+        return
+    from app import local_archive
+
+    if not local_archive.is_enabled():
+        return
+    if update_fields is not None and "image" not in update_fields:
+        return
+    from django.db import transaction
+
+    transaction.on_commit(local_archive.request_reconcile)
 
 
 @receiver([post_save, post_delete], sender=CollectionEntry)
@@ -2310,3 +2360,41 @@ def schedule_runtime_backfill_on_item_save(
             ),
             robust=True,
         )
+
+
+# Statistics keeps facts about each title between rebuilds
+# (statistics_title_facts). Saving or deleting what a fact comes from drops it.
+@receiver([post_save, post_delete], sender=Item)
+@receiver([post_save, post_delete], sender=ItemStudioCredit)
+def forget_shared_title_facts(sender, instance, **kwargs):
+    """Drop shared facts when metadata or studios change."""
+    statistics_title_facts.forget([instance.pk if sender is Item else instance.item_id])
+
+
+@receiver([post_save, post_delete], sender=ItemTag)
+def forget_tagged_title_facts(sender, instance, **kwargs):
+    """Drop the tags kept for the tag's owner."""
+    owners = Tag.objects.filter(pk=instance.tag_id).values_list("user_id", flat=True)
+    statistics_title_facts.forget([instance.item_id], owners)
+
+
+@receiver([post_save, post_delete], sender=VideoGameLink)
+@receiver([post_save, post_delete], sender=VideoGameTag)
+def forget_video_game_facts(sender, instance, **kwargs):
+    """Drop kept video games when a link or a YouTube tag changes."""
+    statistics_title_facts.forget_games()
+
+
+@receiver([post_save, post_delete], sender=Item)
+def forget_games_for_a_changed_game(sender, instance, **kwargs):
+    """Drop kept video games when a game they may name changes."""
+    if instance.media_type == MediaTypes.GAME.value:
+        statistics_title_facts.forget_games()
+
+
+@receiver(post_save, sender=Tag)
+def forget_renamed_tag_facts(sender, instance, created, **kwargs):
+    """Drop the tags kept for every title carrying a renamed tag."""
+    if not created:
+        item_ids = ItemTag.objects.filter(tag_id=instance.pk).values_list("item_id", flat=True)
+        statistics_title_facts.forget(item_ids, [instance.user_id])

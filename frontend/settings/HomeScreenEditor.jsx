@@ -26,7 +26,6 @@ const defaultButtonPalette = {
   primary: { background: '#4f46e5', pressed: '#4338ca', hovered: '#4338ca', text: '#ffffff', border: 'transparent' },
   surface: { background: '#3f3f46', pressed: '#52525b', hovered: '#52525b', text: '#fafafa', border: '#3f3f46' },
   danger: { background: '#dc2626', pressed: '#b91c1c', hovered: '#b91c1c', text: '#ffffff', border: 'transparent' },
-  radius: 6,
 };
 
 const defaultLabels = {
@@ -44,7 +43,7 @@ const defaultLabels = {
   hideCaughtUpHelp: 'Leave out shows you have watched up to the latest episode until the next one airs.',
   chooseList: 'Choose List', album: 'Album', artist: 'Artist', track: 'Track', allRecent: 'Album, artist, and track',
   recentUnrated: 'Recent unrated plays', deleteRow: 'Delete row',
-  addRow: 'Add Row', libraryRow: 'Library Row', lastWatched: 'Last Watched', upNext: 'Up Next',
+  addRow: 'Add Row', libraryRow: 'Library Row', lastWatched: 'Last Watched', notYetRated: 'Not Yet Rated', upNext: 'Up Next',
   recentlyPlayed: 'Recently Played Row', addList: 'Add List',
   listSelection: 'List Selection',
   listHelp: 'Search your owned and collaborator lists. Smart lists are included here too.',
@@ -484,6 +483,7 @@ export function HomeScreenEditor({
       <DropdownSeparator palette={colors} />
       {item('library_query', copy.libraryRow, actionIcons.plus)}
       {mediaType === 'all' && families.some(type => ['movie', 'tv'].includes(type)) ? item('last_watched', copy.lastWatched, actionIcons.history) : null}
+      {mediaType === 'all' && families.some(type => ['movie', 'tv'].includes(type)) ? item('not_yet_rated', copy.notYetRated, actionIcons.star) : null}
       {mediaType === 'tv' || (mediaType === 'all' && families.includes('tv')) ? item('up_next', copy.upNext, actionIcons.play) : null}
       {mediaType !== 'all' ? item('recently_unrated', copy.recentlyPlayed, actionIcons.history,
         rows.some(row => row.media_type === mediaType && row.row_type === 'recently_unrated')) : null}

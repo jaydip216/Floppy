@@ -58,6 +58,11 @@ from app.models.floppy_identity import (
 )
 from app.models.game_artwork import GameArtwork
 from app.models.item import Item
+from app.models.local_archive import (
+    ArchiveAsset,
+    ArchiveAssetUrl,
+    ArchiveEntry,
+)
 from app.models.manager import MediaManager
 from app.models.media import (
     ActiveAnimeManager,
@@ -80,6 +85,7 @@ from app.models.metadata_observation import MetadataFieldOverride, MetadataObser
 from app.models.music import (
     Album,
     AlbumArtist,
+    AlbumMergeAlias,
     AlbumTracker,
     Artist,
     ArtistMember,
@@ -132,6 +138,7 @@ from app.models.watch_state import (
     WatchStateSequence,
     calculate_state_digest,
 )
+from app.models.watch_together import SharedWatch, TrustedWatcher
 
 __all__ = [
     "CREDITS_BACKFILL_VERSION",
@@ -144,9 +151,13 @@ __all__ = [
     "ActiveAnimeQuerySet",
     "Album",
     "AlbumArtist",
+    "AlbumMergeAlias",
     "AlbumTracker",
     "Anime",
     "ApplicationSettings",
+    "ArchiveAsset",
+    "ArchiveAssetUrl",
+    "ArchiveEntry",
     "Artist",
     "ArtistMember",
     "ArtistTracker",
@@ -220,6 +231,7 @@ __all__ = [
     "RewatchAlreadyCompleteError",
     "RewatchCancellation",
     "Season",
+    "SharedWatch",
     "Sources",
     "StatisticsDirtyDay",
     "StatisticsSnapshot",
@@ -228,6 +240,7 @@ __all__ = [
     "Studio",
     "Tag",
     "Track",
+    "TrustedWatcher",
     "UserProviderCredential",
     "Video",
     "VideoGameLink",

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FormStatus } from './MediaCardFormControls';
 import { StatisticsSectionHeading } from './StatisticsRankings';
 import { ToolbarMenu } from './StatisticsToolbar';
@@ -36,9 +36,9 @@ function HitGrid({ width, height, onPick, label, children }) {
   </View>;
 }
 
-function Insight({ headline, sentence, color, palette, large }) {
+export function Insight({ headline, sentence, color, palette, large, testID }) {
   return <View style={styles.insight}>
-    <Text numberOfLines={1} adjustsFontSizeToFit
+    <Text testID={testID} numberOfLines={1} adjustsFontSizeToFit
       style={[large ? styles.headlineLarge : styles.headline, { color }]}>{headline}</Text>
     <Text style={[styles.sentence, { color: palette.textSecondary }]}>{sentence}</Text>
   </View>;
@@ -59,20 +59,26 @@ function Scale({ color, palette, unit }) {
 
 // Beside the overview the bars give up height so that card sets the row's;
 // stacked, nothing is beside them and they keep a comfortable chart.
-function TrendCard({ kind, series, paired, palette }) {
+// Shared by activity trends and rating distribution. The caller owns the
+// selection and the text alternative; bars retain the activity chart geometry.
+// A bar may name its own color and the lines written under its label; `solid`
+// keeps every colored bar at full strength when the colors carry the meaning.
+// A bar's `behind` value draws a second distribution as faded bars of the same size behind the
+// full-strength ones, which then never fade, so the two cannot be confused.
+export const BAR_FADED = 0.3;
+export function TrendBars({ bars, leader, active, onPick, color, palette, paired, keepLeader = false, minSlotWidth = 0, labelEvery = 1, hoverOnMove = false, solid = false, labelWidth = 48, testID = 'stats-activity-bar' }) {
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
-  const [active, setActive] = useState(null);
-  useEffect(() => setActive(null), [kind, series]);
-  const model = trendModel(kind, series);
-  if (model.leader === -1) return <Empty palette={palette} />;
-  const color = tintFor(palette, TINTS[kind]);
-  const picked = model.bars[active];
-  const slot = model.bars.length ? width / model.bars.length : 0;
-  const labelEvery = kind === 'time' ? 1 : slot > 0 && slot < 30 ? 2 : 1;
-  return <View style={styles.body}>
-    <Insight large headline={model.headline} color={color} palette={palette}
-      sentence={picked ? `${picked.name}: ${picked.value > 0 ? hoursText(picked.value) : 'nothing logged'}.` : model.sentence} />
-    <View style={styles.trendChart}>
+  const [containerWidth, setContainerWidth] = useState(0);
+  const scroll = useRef(null);
+  const plotWidth = Math.max(minSlotWidth ? containerWidth : width, bars.length * minSlotWidth);
+  const slot = bars.length ? plotWidth / bars.length : 0;
+  const peak = Math.max(0, ...bars.map(bar => Math.max(bar.value, bar.behind || 0))) || 1;
+  const layered = bars.some(bar => bar.behind != null);
+  const labelsEvery = typeof labelEvery === 'function' ? labelEvery(slot) : labelEvery;
+  const lines = Math.max(0, ...bars.map(bar => bar.lines?.length || 0));
+  // A newly opened sheet can appear underneath a stationary web pointer.
+  // Wait for movement there so the leading rating remains the default.
+  const chart = <View style={[styles.trendChart, minSlotWidth ? { width: plotWidth } : null]}>
       {/* Bars wait for a measured size and use exact heights: with percentage
           heights iOS drew the last bar out of place on a closed iPhone Duo. */}
       <View style={[styles.trendPlot, paired && styles.trendPlotPaired]} onLayout={event => {
@@ -81,26 +87,57 @@ function TrendCard({ kind, series, paired, palette }) {
       }}>
         {/* Out of flow, so bars sized for a taller row never hold it tall. */}
         <View style={styles.trendBars}>
-        {height > 0 && model.bars.map((bar, index) => <Pressable key={bar.name} testID="stats-activity-bar"
-          accessibilityRole="button" accessibilityLabel={`${bar.name}, ${hoursText(bar.value)}`}
-          onPress={() => setActive(current => (current === index ? null : index))}
-          onHoverIn={() => setActive(index)} onHoverOut={() => setActive(null)} style={styles.trendSlot}>
-          <View testID="stats-activity-bar-fill" style={[styles.trendBar, {
-            height: bar.value > 0 ? Math.max(3, Math.round((bar.value / model.peak) * height)) : 3,
-            backgroundColor: bar.value > 0 ? color : palette.surfaceStrong,
-            opacity: index === model.leader || index === active ? 1 : bar.value > 0 ? 0.3 : 0.6,
+          {height > 0 && bars.map((bar, index) => <Pressable key={bar.name} testID={testID}
+          accessibilityRole="button" accessibilityLabel={bar.accessibilityLabel || `${bar.name}, ${hoursText(bar.value)}`}
+          onPress={() => onPick(current => (current === index ? null : index))}
+          onHoverIn={hoverOnMove ? undefined : () => onPick(index)}
+          onPointerMove={hoverOnMove ? event => { if (event.nativeEvent.pointerType === 'mouse') onPick(index); } : undefined}
+          onHoverOut={() => onPick(null)} style={styles.trendSlot}>
+          {bar.behind > 0 ? <View testID={`${testID}-behind`} style={[styles.trendBar, styles.trendBehind, {
+            height: Math.max(3, Math.round((bar.behind / peak) * height)), backgroundColor: color, opacity: BAR_FADED }]} /> : null}
+          <View testID={`${testID}-fill`} style={[styles.trendBar, {
+            height: bar.value > 0 ? Math.max(3, Math.round((bar.value / peak) * height)) : 3,
+            backgroundColor: bar.value > 0 ? bar.color || color : palette.surfaceStrong,
+            opacity: (layered && bar.value > 0) || (solid && active == null) || index === (active ?? leader) || (keepLeader && index === leader)
+              ? 1 : bar.value > 0 ? BAR_FADED : 0.6,
           }]} />
         </Pressable>)}
         </View>
       </View>
-      <View style={styles.trendLabels}>
-        {slot ? model.bars.map((bar, index) => bar.short && index % labelEvery === 0 ? <Text key={bar.name}
-          testID="stats-activity-bar-label" numberOfLines={1} style={[styles.trendLabel, {
-            left: (index + 0.5) * slot - 24,
-            color: index === model.leader ? palette.text : palette.textMuted,
-          }]}>{bar.short}</Text> : null) : null}
+      <View style={[styles.trendLabels, lines ? { height: 20 + lines * 15 } : null]}>
+        {slot ? bars.map((bar, index) => bar.short && index % labelsEvery === 0 ? <View key={bar.name}
+          style={[styles.trendColumn, { width: labelWidth, left: (index + 0.5) * slot - labelWidth / 2 }]}>
+          <Text testID="stats-activity-bar-label" numberOfLines={1} style={[styles.trendText, {
+            color: index === (active ?? leader) || (keepLeader && index === leader) ? palette.text : palette.textMuted,
+          }]}>{bar.short}</Text>
+          {bar.lines?.map((line, row) => <Text key={row} numberOfLines={1} style={[styles.trendText,
+            row ? { color: palette.textMuted } : [styles.trendValue, { color: palette.text }]]}>{line}</Text>)}
+        </View> : null) : null}
       </View>
-    </View>
+  </View>;
+  return minSlotWidth ? <View onLayout={event => setContainerWidth(event.nativeEvent.layout.width)}>
+    <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={plotWidth > containerWidth}
+      onContentSizeChange={() => {
+        if (containerWidth && plotWidth > containerWidth) scroll.current?.scrollTo({
+          x: Math.max(0, Math.min(plotWidth - containerWidth, (leader + 0.5) * plotWidth / bars.length - containerWidth / 2)),
+          animated: false,
+        });
+      }}>{chart}</ScrollView>
+  </View> : chart;
+}
+
+function TrendCard({ kind, series, paired, palette }) {
+  const [active, setActive] = useState(null);
+  useEffect(() => setActive(null), [kind, series]);
+  const model = trendModel(kind, series);
+  if (model.leader === -1) return <Empty palette={palette} />;
+  const color = tintFor(palette, TINTS[kind]);
+  const picked = model.bars[active];
+  return <View style={styles.body}>
+    <Insight large headline={model.headline} color={color} palette={palette}
+      sentence={picked ? `${picked.name}: ${picked.value > 0 ? hoursText(picked.value) : 'nothing logged'}.` : model.sentence} />
+    <TrendBars bars={model.bars} leader={model.leader} active={active} onPick={setActive} color={color}
+      palette={palette} paired={paired} keepLeader labelEvery={slot => kind === 'time' ? 1 : slot > 0 && slot < 30 ? 2 : 1} />
   </View>;
 }
 
@@ -262,6 +299,12 @@ export function StatisticsActivity({ activity, selectedTypes = [], palette, Menu
   const [view, setView] = useState(activity?.selected?.view || 'heatmap');
   useEffect(() => { if (activity?.selected?.trend) setTrend(activity.selected.trend); }, [activity?.selected?.trend]);
   useEffect(() => { if (activity?.selected?.view) setView(activity.selected.view); }, [activity?.selected?.view]);
+  // The daily hours behind "Hours by Media Type" are read when that view is
+  // shown; Expo sends them with the model and has no loader.
+  const requestDaily = activity?.requestDailyHours;
+  useEffect(() => {
+    if (view === 'media_types' && activity?.dailyDeferred) requestDaily?.();
+  }, [view, activity?.dailyDeferred, requestDaily]);
   if (!activity) return null;
 
   const charts = selectActivityCharts(activity, selectedTypes);
@@ -296,7 +339,9 @@ export function StatisticsActivity({ activity, selectedTypes = [], palette, Menu
             ? <RhythmChart chart={charts.rhythm} width={overviewWidth} palette={palette} />
             : view === 'heatmap'
               ? <HeatmapChart chart={charts.heatmap} width={overviewWidth} unit={unit} palette={palette} />
-              : <MediaHoursChart daily={activity.dailyHours} selectedTypes={selectedTypes} palette={palette} />}
+              : activity.dailyDeferred && !Object.keys(activity.dailyHours || {}).length
+                ? <Text style={{ color: palette.textMuted }}>Loading…</Text>
+                : <MediaHoursChart daily={activity.dailyHours} selectedTypes={selectedTypes} palette={palette} />}
         </View>
       </View>
     </View>
@@ -323,8 +368,13 @@ const styles = StyleSheet.create({
   trendBars: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, flexDirection: 'row', alignItems: 'stretch' },
   trendSlot: { flex: 1, minWidth: 0, justifyContent: 'flex-end', paddingHorizontal: 1.5 },
   trendBar: { width: '100%', borderRadius: 5 },
+  // The slot's own side padding, so both bars line up exactly.
+  trendBehind: { position: 'absolute', width: 'auto', left: 1.5, right: 1.5, bottom: 0 },
   trendLabels: { height: 20, marginTop: 4 },
   trendLabel: { position: 'absolute', width: 48, textAlign: 'center', fontSize: 11, lineHeight: 14 },
+  trendColumn: { position: 'absolute' },
+  trendText: { textAlign: 'center', fontSize: 11, lineHeight: 15 },
+  trendValue: { fontWeight: '700', fontVariant: ['tabular-nums'] },
   cell: { borderRadius: 3 },
   gridArea: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
   gridAxis: { height: 16, marginTop: 4 },

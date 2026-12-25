@@ -397,6 +397,18 @@ class _FakeGh:
                 }
             }
             return json.dumps({"data": data})
+        if args[:3] == ("api", "--paginate", "--slurp"):
+            number = int(args[3].split("/")[-2])
+            record = next(p for p in self.prs if p["number"] == number)
+            return json.dumps([[
+                {"id": c.get("databaseId", 99), "body": c["body"],
+                 "created_at": c["createdAt"], "updated_at": c.get("updatedAt", c["createdAt"]),
+                 "user": c["author"]}
+                for c in record["comments"]["nodes"]
+            ]])
+        if args[:3] == ("api", "-X", "PATCH") and "/issues/comments/" in args[3]:
+            self.comments.append(args[-1].removeprefix("body="))
+            return json.dumps({"id": 99})
         if args[1].endswith(f"...{LATEST_SHA}"):  # latest's changes since the PR
             return json.dumps(
                 {"files": self.latest_files, "count": len(self.latest_files)}
@@ -493,12 +505,14 @@ class MainTests(TestCase):
             pr(3, checks=passed()),
             pr(4, checks=passed()),
         ]
-        code, fake = self.run_train(prs, {1: 0, 2: 2, 3: 2, 4: 2})
+        code, fake = self.run_train(
+            prs, {1: 0, 2: 2, 3: 2, 4: 2}, env={"MERGE_TRAIN_DEPTH": "3"}
+        )
         self.assertEqual((code, sorted(fake.updated)), (0, [2, 3]))
 
     def test_depth_comes_from_the_environment(self):
         prs = [pr(n, checks=passed()) for n in (1, 2, 3)]
-        for depth, count in (("1", 1), ("2", 2), ("junk", 3), ("", 3)):
+        for depth, count in (("1", 1), ("3", 3), ("junk", 2), ("", 2)):
             with self.subTest(depth=depth):
                 _, fake = self.run_train(
                     prs, dict.fromkeys((1, 2, 3), 2), env={"MERGE_TRAIN_DEPTH": depth}
@@ -637,7 +651,7 @@ UI_FILES = ["frontend/ui/x.jsx", "src/static/ui/chunk-AAAA.js"]
 
 def marker(head, kind, minutes=5, author="o"):
     return {
-        "body": f"<!-- merge-train-ui:{head}:{LATEST_SHA}:{kind} -->",
+        "body": f"<!-- merge-train-ui-v2:{head}:{LATEST_SHA}:{kind} -->",
         "createdAt": _iso(timedelta(minutes=minutes)),
         "author": {"login": author},
     }
@@ -675,7 +689,7 @@ class UiRefreshTests(MainTests):
             ],
         )
         self.assertIn(
-            f"merge-train-ui:{self.HEAD}:{LATEST_SHA}:started", fake.comments[0]
+            f"merge-train-ui-v2:{self.HEAD}:{LATEST_SHA}:started", fake.comments[0]
         )
 
     def test_flag_off_keeps_the_existing_behaviour(self):
@@ -738,12 +752,12 @@ class UiRefreshTests(MainTests):
             (code, fake.updated, self.ui_refresh, fake.comments), (0, [], [], [])
         )
 
-    def test_failed_or_expired_refresh_falls_back_to_the_api_once(self):
+    def test_failed_or_expired_refresh_is_parked_without_api_fallback(self):
         for kind, minutes in (("failed", 5), ("started", 45)):
             with self.subTest(kind):
                 prs = [self.ui_pr(comments=[marker(self.HEAD, kind, minutes)])]
                 _, fake = self.go(prs)
-                self.assertEqual((fake.updated, self.ui_refresh), ([1], []))
+                self.assertEqual((fake.updated, self.ui_refresh), ([], []))
 
     def test_failed_conflicted_refresh_is_parked_like_before(self):
         prs = [self.ui_pr(state="DIRTY", comments=[marker(self.HEAD, "failed")])]
@@ -765,8 +779,19 @@ class UiRefreshTests(MainTests):
         prs = [self.ui_pr(1, comments=[marker(self.HEAD, "failed")]), second]
         self.go(prs, {1: 2, 2: 2})
         self.assertEqual(
-            (self.fake.updated, [r["number"] for r in self.ui_refresh]), ([1], [2])
+            (self.fake.updated, [r["number"] for r in self.ui_refresh]), ([], [2])
         )
+
+    def test_failure_survives_latest_movement_and_legacy_comment_is_reused(self):
+        old = marker(self.HEAD, "failed")
+        old["body"] = old["body"].replace("ui-v2:", "ui:")
+        _, fake = self.go([self.ui_pr(comments=[old])])
+        self.assertEqual(len(self.ui_refresh), 1)
+        self.assertTrue(any(c[:3] == ("api", "-X", "PATCH") for c in fake.calls))
+        failed = marker(self.HEAD, "failed")
+        failed["body"] = failed["body"].replace(LATEST_SHA, "e" * 40)
+        _, fake = self.go([self.ui_pr(comments=[failed])])
+        self.assertEqual((self.ui_refresh, fake.updated, fake.comments), ([], [], []))
 
 
 class WorkflowTests(TestCase):

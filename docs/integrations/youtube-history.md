@@ -174,11 +174,11 @@ The Activity tab lists every run. No browser and no new dependency is involved.
   credentials, manual.
 - **A client on each device:** `POST /api/v1/videos/youtube/<video id>/plays/`.
 
-Statistics uses a known video length, then the published runtime found by the
-background YouTube metadata lookup, then a reported position. Takeout does not
-include watch duration, so a published runtime is an estimate per play rather
-than proof of time watched. Videos without any timing add plays but no minutes;
-rankings and percentages become more complete as metadata is found. The lookup
+Statistics uses measured playback when available. Takeout does not include watch
+duration, so the shared estimator uses published runtime and surrounding
+evidence to estimate each play. A reported position can bound an estimate. A livestream replay reports a full bar however little of it was played, so its position counts only when the replay is 30 minutes or shorter.
+Videos without sufficient evidence add plays but no minutes. Rankings and
+percentages become more complete as metadata is found. The lookup
 continues in a single chain of bounded batches across all watched videos and
 pauses when YouTube rate-limits requests or repeated lookups fail. The scheduler
 recovers a lost chain after a pause or worker restart. Videos are processed by
@@ -223,8 +223,14 @@ discovered plays. Synthetic display timestamps never train the profile.
 Importers skip video-days recorded as deleted. A new direct playback report can
 track that day again.
 
-Elapsed playback takes priority over a reported position. A plausible published
-runtime counts when no later start cut it short and stronger evidence is absent. For extreme, active live or
+Elapsed playback takes priority over a reported position. A reported position
+supplies the watch-time proxy for an ordinary finite video when no
+earlier playback boundary is known. History displays an uncapped position without
+the estimate marker, and Statistics counts it as reported. The evidence remains
+`resume_position` because seeking and rewatching can make position differ from
+elapsed time. A position capped by another boundary remains an estimate. A
+plausible published runtime counts when no position or
+later start is available. For extreme, active live or
 uncertain archived runtimes, use nearby evidence or leave time unknown when the
 evidence is insufficient. Shorts routes, player broadcast flags and an explicit
 broadcast end distinguish known content formats without an additional request.
