@@ -1,5 +1,15 @@
 # Coding Agent Instructions
 
+## Floppy pull request destination
+
+- Push branches and open draft PRs only in `jaydip216/Floppy`. Target its
+  `latest` branch by default. This applies to every Floppy worktree.
+- Verify the destination before pushing or creating a PR. For GitHub CLI use
+  `--repo jaydip216/Floppy`. For the GitHub connector set
+  `repository_full_name` to `jaydip216/Floppy`. Check the returned PR URL.
+- Keep the original repository read-only. Never open a PR there unless the
+  user explicitly asks for that destination for the current task.
+
 ## Floppy development and production access
 
 - Use the **local OrbStack replica** for all Floppy development, debugging and
