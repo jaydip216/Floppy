@@ -1577,7 +1577,7 @@ class JellyfinWebhookProcessor(BaseWebhookProcessor):
         offset_seconds, duration_seconds = self._get_playback_progress(payload)
         provider_completed = self._is_played(payload)
 
-        live_playback.apply_playback_event(
+        self._movie_session_seconds = live_playback.apply_playback_event(
             user_id=user.id,
             event_type=event_type,
             playback_media_type=playback_media_type,

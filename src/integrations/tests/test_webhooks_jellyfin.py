@@ -81,6 +81,82 @@ class JellyfinWebhookTests(TestCase):
         live_playback.clear_user_playback_state(self.user.id)
         cache.delete(JELLYFIN_SERIES_ID_MISSING_KEY.format(user_id=self.user.id))
 
+    @patch("app.providers.tmdb.movie")
+    def test_rewatch_counts_playing_time_not_position_or_catalog_runtime(self, mock_movie):
+        from app.history_entry_builders import _build_movie_entry, history_movie_rows
+        from app.statistics_day_builder import build_stats_for_day
+
+        mock_movie.return_value = {
+            "title": "Replay", "image": "", "max_progress": 1, "provider_external_ids": {},
+        }
+        JellyfinAccount.objects.create(
+            user=self.user, server_id="one", jellyfin_user_id="profile",
+            base_url="http://jellyfin.test", api_key="test",
+        )
+        item = Item.objects.create(
+            title="Replay", media_id="7219", source="tmdb", media_type="movie",
+            runtime_minutes=158, runtime="2h 38m",
+        )
+        original = Movie.objects.create(
+            user=self.user, item=item, status="Completed", progress=1,
+            end_date=timezone.now() - timedelta(days=2),
+        )
+        payload = {
+            "ServerId": "one", "UserId": "profile",
+            "Item": {
+                "Id": "jf-1", "Name": "Replay", "Type": "Movie",
+                "ProviderIds": {"Tmdb": "7219"}, "UserData": {"Played": True},
+            },
+        }
+        start = timezone.now().replace(hour=10, minute=0, second=0, microsecond=0)
+        for event, elapsed, position in (
+            ("Play", 0, 0), ("Play", 60, 60), ("Pause", 120, 120),
+            ("Play", 180, 9011), ("Stop", 300, 9131),
+        ):
+            processor = JellyfinWebhookProcessor()
+            processor._event_ts = start.timestamp() + elapsed
+            processor.process_payload({
+                **payload, "Event": event, "PlaybackPositionTicks": position * 10_000_000,
+            }, self.user)
+
+        replay = history_movie_rows(self.user, details=True).exclude(pk=original.pk).get()
+        self.assertEqual(replay.history_seconds, 240)
+        self.assertEqual(_build_movie_entry(replay)["runtime_minutes"], 4)
+        self.assertEqual(_build_movie_entry(history_movie_rows(
+            self.user, details=True,
+        ).get(pk=original.pk))["runtime_minutes"], 158)
+        stats = build_stats_for_day(self.user.pk, timezone.localdate(replay.history_end))
+        self.assertEqual(stats["daily_minutes_by_type"]["movie"], 4)
+        self.assertEqual(stats["totals"]["minutes_by_type"]["movie"], 4)
+
+    @patch("app.providers.tmdb.movie")
+    def test_unfinished_replay_and_repeated_stop_count_elapsed_once(self, mock_movie):
+        from app.history_entry_builders import _build_movie_entry, history_movie_rows
+        from app.statistics_day_builder import build_stats_for_day
+
+        mock_movie.return_value = {
+            "title": "Partial", "image": "", "max_progress": 1, "provider_external_ids": {},
+        }
+        payload = {
+            "Item": {
+                "Id": "jf-2", "Name": "Partial", "Type": "Movie", "RunTimeTicks": 9480 * 10_000_000,
+                "ProviderIds": {"Tmdb": "7219"}, "UserData": {"Played": True},
+            },
+        }
+        start = timezone.now().replace(hour=10, minute=0, second=0, microsecond=0)
+        for event, elapsed in (("Play", 0), ("Stop", 240), ("Stop", 245)):
+            processor = JellyfinWebhookProcessor()
+            processor._event_ts = start.timestamp() + elapsed
+            processor.process_payload({
+                **payload, "Event": event, "PlaybackPositionTicks": elapsed * 10_000_000,
+            }, self.user)
+        row = history_movie_rows(self.user, details=True).get()
+        self.assertFalse(row.plays.exists())
+        self.assertEqual(_build_movie_entry(row)["runtime_minutes"], 4)
+        stats = build_stats_for_day(self.user.pk, timezone.localdate(row.start_date))
+        self.assertEqual(stats["daily_minutes_by_type"]["movie"], 4)
+        self.assertEqual(stats["totals"]["minutes_by_type"]["movie"], 4)
+
     def test_invalid_token(self):
         """Test webhook with invalid token returns 401."""
         url = reverse("jellyfin_webhook", kwargs={"token": "invalid-token"})

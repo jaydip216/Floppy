@@ -19,7 +19,11 @@ from app.history_cache_utils import (
     history_deferred_item_fields,
 )
 from app.models import Item, MediaTypes, Movie, MoviePlay
-from app.play_duration import is_reported_video_position, tracked_video_play_seconds
+from app.play_duration import (
+    is_reported_video_position,
+    movie_play_minutes,
+    tracked_video_play_seconds,
+)
 from app.services.video_format import effective_format
 
 logger = logging.getLogger(__name__)
@@ -470,6 +474,7 @@ def history_movie_rows(user, *, details=False):
         .annotate(
             history_created=models.F("plays__created_at"),
             history_source=models.F("plays__entry_source"),
+            history_seconds=models.F("plays__session_seconds"),
             history_floppy_id=models.Subquery(identity.values("history_floppy_id")[:1]),
             history_effective_item_id=models.Case(
                 models.When(plays__isnull=True, then="item_id"),
@@ -490,7 +495,8 @@ def _build_movie_entry(movie, bound_items=None):
     if not played_at_local:
         return None
 
-    runtime_minutes = _resolve_runtime_minutes(movie.item)
+    seconds = movie.history_seconds if getattr(movie, "history_play_id", None) else movie.session_seconds
+    runtime_minutes = movie_play_minutes(seconds, _resolve_runtime_minutes(movie.item))
     genres = _resolve_genres(movie.item)
     implied_genres = _resolve_implied_genres(movie.item)
 

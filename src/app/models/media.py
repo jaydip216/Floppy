@@ -1152,6 +1152,9 @@ class Anime(Media):
 class Movie(Media):
     """Model for movies."""
 
+    # A webhook tracker can have time watched before it has a completed play.
+    session_seconds = models.PositiveIntegerField(null=True, blank=True, editable=False)
+
     portable_tracker_id = models.UUIDField(null=True, blank=True, editable=False)
 
     class Meta(Media.Meta):
@@ -1161,7 +1164,10 @@ class Movie(Media):
 
     tracker = FieldTracker()
 
-    def watch(self, end_date, external_id=None, entry_source="", *, addressed_identity=None, selected_edition=None):
+    def watch(
+        self, end_date, external_id=None, entry_source="", *,
+        addressed_identity=None, selected_edition=None, session_seconds=None,
+    ):
         """Create a play of the movie, returning (play, created)."""
         if external_id:
             existing = self.plays.filter(external_id=external_id).first()
@@ -1170,10 +1176,11 @@ class Movie(Media):
 
         if not self.plays.exists() and self.end_date:
             # lazily preserve the pre-existing watch so it isn't lost once plays start
-            MoviePlay.objects.create(movie=self, end_date=self.end_date)
+            MoviePlay.objects.create(movie=self, end_date=self.end_date, session_seconds=self.session_seconds)
 
         play = MoviePlay.objects.create(
             movie=self,
+            session_seconds=session_seconds,
             addressed_identity=addressed_identity,
             selected_edition=selected_edition,
             end_date=end_date,
@@ -1235,6 +1242,8 @@ class Movie(Media):
 
 class MoviePlay(models.Model):
     """A single watch (play) of a movie."""
+
+    session_seconds = models.PositiveIntegerField(null=True, blank=True, editable=False)
 
     selected_edition = models.ForeignKey(
         "app.FloppyIdentity", null=True, blank=True, editable=False, on_delete=models.PROTECT, related_name="+"

@@ -570,8 +570,10 @@ def apply_playback_event(
     ends_at_ts: int | None = None,
     event_ts: float | None = None,
     slot: str | None = None,
-) -> None:
+) -> int | None:
     """Update live playback cache state from a webhook event.
+
+    Return the active seconds for a matching movie stop, or None without timing.
 
     All fields are pre-extracted by the caller (Plex / Jellyfin
     processor) so this function is source-agnostic.  Event types
@@ -603,10 +605,10 @@ def apply_playback_event(
         MediaTypes.EPISODE.value,
         *SESSION_MEDIA_TYPES,
     ):
-        return
+        return None
 
     if not event_type:
-        return
+        return None
 
     source_event_type = event_type
     if event_type == "media.resume":
@@ -640,6 +642,23 @@ def apply_playback_event(
             event_ts,
             existing_state.get("updated_at_ts"),
         )
+
+    # Accumulate playing intervals from receipt times, never from the seek
+    # position. Pause/resume and a fresh Play after Stop delimit intervals.
+    session_seconds = None
+    if (
+        playback_media_type == MediaTypes.MOVIE.value
+        and not out_of_order
+        and _state_matches(
+            existing_state, rating_key=rating_key, media_id=media_id,
+            playback_media_type=playback_media_type,
+        )
+        and existing_state.get("status") != PLAYBACK_STATUS_STOPPED
+    ):
+        session_seconds = existing_state.get("session_seconds", 0)
+        if existing_state.get("status") == PLAYBACK_STATUS_PLAYING:
+            previous_ts = existing_state.get("updated_at_ts") or effective_ts
+            session_seconds += max(0, effective_ts - previous_ts)
 
     if event_type == "media.stop":
         if not out_of_order:
@@ -705,10 +724,10 @@ def apply_playback_event(
                 provider_completed=provider_completed,
                 event_at=event_ts,
             )
-        return
+        return session_seconds
 
     if event_type not in ("media.play", "media.pause", "media.scrobble"):
-        return
+        return None
 
     if out_of_order:
         if store_progress:
@@ -733,7 +752,7 @@ def apply_playback_event(
                 provider_completed=provider_completed,
                 event_at=event_ts,
             )
-        return
+        return None
 
     if not checkin_token:
         _release_checkin_card(user_id, playback_media_type, media_id)
@@ -826,6 +845,7 @@ def apply_playback_event(
         "duration_seconds": max(0, dur_seconds or 0),
         "progress_percent": percent_unplaced,
         "started_at_ts": started_at_ts,
+        "session_seconds": session_seconds or 0,
         "status": status,
         "updated_at_ts": effective_ts,
         "event_ts": event_ts,
@@ -924,6 +944,7 @@ def apply_playback_event(
             provider_completed=provider_completed,
             event_at=event_ts,
         )
+    return None
 
 
 def apply_plex_event(

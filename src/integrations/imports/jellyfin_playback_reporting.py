@@ -1025,6 +1025,10 @@ class JellyfinPlaybackReportingImporter:
             movie.save(update_fields=["import_run"])
         play, created = movie.watch(
             row.date_created,
+            # Core-library backfills use a synthetic one-second duration.
+            session_seconds=(
+                None if source_id.startswith(f"{LIBRARY_BACKFILL_SOURCE}:") else row.play_duration
+            ),
             external_id=source_id,
             entry_source="jellyfin",
         )

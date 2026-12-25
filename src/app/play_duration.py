@@ -8,6 +8,13 @@ VIDEO_DAY_SECONDS = 24 * 60 * 60
 VIDEO_MAX_SYNC_WINDOW = 30 * 60
 
 
+def movie_play_minutes(seconds, runtime):
+    """Use time spent for measured sessions, falling back to runtime for unmeasured plays."""
+    if seconds is None:
+        return runtime
+    return max(1, (seconds + 30) // 60) if seconds else 0
+
+
 def video_play_seconds(position, runtime, *, observed=None, estimated=None, evidence=(), youtube=False,
                        youtube_format="", window_start=None, window_end=None):
     """Resolve per-play evidence consistently, retaining unknown versus zero."""
