@@ -2808,6 +2808,10 @@ class HistoryViewAuthorFilterTests(TestCase):
     def setUp(self):
         # Per-test: the patches cover the test bodies' own saves, and the
         # test client is rebuilt for every test.
+        # TestCase rolls back the user table, but another fixture's history
+        # can still be cached under the same user ID.
+        cache.clear()
+        self.addCleanup(cache.clear)
         _start_model_metadata_patches(self)
         self.client.login(**self.credentials)
 
