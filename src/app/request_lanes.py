@@ -51,7 +51,7 @@ LANE_PATTERNS = (
     (FEED, re.compile(r"^/calendar/download/")),
     (FEED, re.compile(r"^/list/[^/]+/(rss|json)/?$")),
 )
-IGNORED_PATHS = ("/health", "/static/", "/serviceworker.js")
+IGNORED_PATHS = ("/health", "/metrics", "/static/", "/serviceworker.js")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS", "PROPFIND")
 POLL_SECONDS = 0.05
 CLIENT_CLOSED_REQUEST = 499

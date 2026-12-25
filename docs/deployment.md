@@ -807,6 +807,72 @@ If an existing deployment has `WEB_CONCURRENCY` or `GUNICORN_THREADS` set from a
 older fixed-size configuration, remove those overrides before upgrading on a
 small host so the automatic resource profile can take effect.
 
+## Prometheus and Grafana metrics
+
+Floppy exposes an opt-in Prometheus text-format (0.0.4) endpoint at `/metrics`
+(and `/metrics/`) with zero extra runtime dependencies. It is disabled by default
+and returns `404` until `METRICS_ENABLED=True`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `METRICS_ENABLED` | `False` | Enable request, DB, Celery, and process metrics plus the `/metrics` endpoint. |
+| `METRICS_TOKEN` / `METRICS_TOKEN_FILE` | empty | Optional bearer token required as `Authorization: Bearer <token>`. When empty, restrict `/metrics` to your internal network or reverse proxy. |
+| `METRICS_MULTIPROC_DIR` (or `PROMETHEUS_MULTIPROC_DIR`) | empty | Shared writable directory (for example `/tmp/floppy-runtime/metrics`) so Gunicorn and Celery workers aggregate into one scrape. Dead worker snapshots roll over automatically so recycling does not drop counters. Leave empty for single-process installs. |
+| `METRICS_FLUSH_INTERVAL_SECONDS` | `2.0` | Minimum interval between atomic snapshot writes per worker. Scrapes and graceful worker exits always flush immediately. |
+
+Example `prometheus.yml` scrape job:
+
+```yaml
+scrape_configs:
+  - job_name: floppy
+    metrics_path: /metrics
+    scrape_interval: 15s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/floppy_metrics_token
+    static_configs:
+      - targets: ["floppy:8000"]
+```
+
+Exported metrics use low-cardinality labels (Django route pattern, never raw
+URLs, user IDs, or query strings):
+
+- **HTTP RED:** `floppy_http_requests_total{method,route,status}`,
+  `floppy_http_request_duration_seconds{method,route}`,
+  `floppy_http_requests_in_progress`,
+  `floppy_http_exceptions_total{method,route,exception_type}`.
+- **Database:** `floppy_db_queries_total{operation}`,
+  `floppy_db_query_duration_seconds`.
+- **Celery:** `floppy_celery_tasks_total{task,state}`,
+  `floppy_celery_task_duration_seconds{task}`,
+  `floppy_celery_tasks_in_progress`.
+- **Process & build:** `floppy_process_cpu_seconds_total{role}`,
+  `floppy_process_resident_memory_bytes{role}`,
+  `floppy_process_anon_memory_bytes{role}`,
+  `floppy_process_start_time_seconds{role}`,
+  `floppy_metrics_workers_reporting{role}`,
+  `floppy_build_info{version,commit}`.
+
+Useful Grafana PromQL queries:
+
+```promql
+# Request rate (RPS)
+sum(rate(floppy_http_requests_total[5m]))
+
+# 5xx error ratio
+sum(rate(floppy_http_requests_total{status=~"5.."}[5m]))
+  / clamp_min(sum(rate(floppy_http_requests_total[5m])), 1e-9)
+
+# p95 HTTP latency
+histogram_quantile(0.95, sum by (le) (rate(floppy_http_request_duration_seconds_bucket[5m])))
+
+# p95 DB query latency
+histogram_quantile(0.95, sum by (le) (rate(floppy_db_query_duration_seconds_bucket[5m])))
+
+# Celery failures per minute
+sum by (task) (rate(floppy_celery_tasks_total{state="failed"}[5m])) * 60
+```
+
 ## Non-Docker Gunicorn installs
 
 Source-based deployments must load Floppy's Gunicorn configuration so the

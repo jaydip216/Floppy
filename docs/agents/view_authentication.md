@@ -112,6 +112,7 @@ The following endpoints in Floppy are intentionally public:
 | `/floppy/<kind>/<uuid>/` and its legacy provider-detail routes | View public catalog metadata or a permitted list record. Personal records and write actions require the viewer's own access. | `@login_not_required` on canonical detail and legacy GET handlers in `app/floppy_identity_views.py`. Writes require authentication, CSRF and a signed form. |
 | `/health/` | Liveness probe for container checks | `login_not_required(MainView.as_view())` in `config/urls.py` |
 | `/ping/` | Fast ping endpoint | `login_not_required(...)` in `config/urls.py` |
+| `/metrics`, `/metrics/` | Opt-in Prometheus metrics endpoint (404 when `METRICS_ENABLED=False`; requires `Authorization: Bearer <METRICS_TOKEN>` when `METRICS_TOKEN` is set) | `login_not_required(metrics_view)` in `config/urls.py` |
 | `/serviceworker.js` | PWA offline service worker | `@login_not_required` on `service_worker` in `app/views.py` |
 | `/image-cache/<token>` | Public provider artwork proxy for public lists and API clients | `@login_not_required` on `serve_image_cache` in `app/views.py` |
 | `/covers/<name>` | Public local cover files (content-hash names) for public lists and API clients | `@login_not_required` on `serve_local_cover` in `app/cover_views.py` |

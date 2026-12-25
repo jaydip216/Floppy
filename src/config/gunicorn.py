@@ -173,8 +173,10 @@ def _record_stop_signals(server):
 
 def on_exit(server):
     """Mark a deliberate stop, so the next start can tell it from a crash."""
+    from app import metrics
     from config import run_state
 
+    metrics.flush_and_retire()
     run_state.stop()
 
 
@@ -289,4 +291,17 @@ def post_fork(server, worker):
     """
     from django.db import connections
 
+    from app import metrics
+
     connections.close_all()
+    metrics.reset_for_fork()
+
+
+def worker_exit(server, worker):
+    """Roll over this worker's cumulative metrics before it exits."""
+    try:
+        from app import metrics
+
+        metrics.flush_and_retire()
+    except Exception:  # diagnostics must never block worker recycling
+        server.log.debug("metrics retirement failed", exc_info=True)

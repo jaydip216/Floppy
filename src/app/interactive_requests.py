@@ -55,6 +55,8 @@ _INTERACTIVE_REQUEST_EXCLUDED_PATHS = {
     "/health/",
     "/health/full/",
     "/ping/",
+    "/metrics",
+    "/metrics/",
     "/serviceworker.js",
 }
 # ListenBrainz-compatible scrobblers. Not covered by "/api/" above.

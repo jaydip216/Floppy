@@ -316,10 +316,10 @@ def stable_hmac(value: str, *, namespace: str, length: int | None = None) -> str
 
 
 # Routine chatter: Celery's per-task lines and the scheduler's wake-ups, plus
-# any line about the health/ping endpoints. Hidden from the console; the log
-# file always keeps them (#1831).
+# any line about the health/ping/metrics endpoints. Hidden from the console; the
+# log file always keeps them (#1831).
 _NOISY_LOGGER_PREFIXES = ("celery.app.trace", "celery.worker", "celery.beat")
-_NOISY_PATH_PATTERN = re.compile(r"/(?:health|ping)(?:/|\b)")
+_NOISY_PATH_PATTERN = re.compile(r"/(?:health|ping|metrics)(?:/|\b)")
 
 
 class ConsoleNoiseFilter(logging.Filter):
