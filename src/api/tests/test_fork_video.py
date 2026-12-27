@@ -897,3 +897,76 @@ class VideoGameLinkApiTests(FloppyApiTestCase):
         result = self.client.put(self.video_url, {"source": "manual", "media_id": "private"},
                                  format="json", **self.auth_headers)
         self.assertEqual(result.status_code, 404)
+
+
+class VideoLibraryTests(FloppyApiTestCase):
+    def make_video(self, title, kind, length, user=None):
+        item = Item.objects.create(
+            media_id=title, source="youtube", media_type="video", library_media_type="video",
+            title=title, video_format=kind,
+        )
+        return Video.objects.create(user=user or self.user1, item=item, length_seconds=length, channel="Channel")
+
+    def play(self, video, key, observed=None, when=None):
+        return VideoPlay.objects.create(video=video, external_id=key, observed_seconds=observed,
+                                        end_date=when or timezone.now())
+
+    def get_library(self, **params):
+        return self.client.get(reverse("api_video_library"), params, **self.auth_headers)
+
+    def test_filtered_channel_and_user_totals(self):
+        short = self.make_video("short1", "short", 40)
+        self.play(short, "a", 12)
+        self.play(short, "b", 0)
+        self.make_video("saved", "short", 12)
+        self.play(self.make_video("regular", "regular", 65), "c")
+        self.play(self.make_video("unknown", "", 0), "d")
+        private = self.make_video("private", "short", 100, self.user2)
+        self.play(private, "private", 100)
+        data = self.get_library().json()
+        self.assertEqual(data["stats"], {"plays": 4, "videos": 3, "channels": 1, "seconds": 77,
+                                         "estimated": 1, "missing": 1})
+        self.assertEqual(data["highlights"][0]["video"]["title"], "regular")
+        data = self.get_library(view="channel", channel="Channel", format="short", scope="library").json()
+        self.assertEqual(data["summary"]["library"], 2)
+        self.assertEqual(data["summary"]["watched"], 1)
+        self.assertEqual(data["summary"]["seconds"], 12)
+        self.assertEqual(self.get_library(view="video", id=private.pk).status_code, 404)
+        self.assertEqual(self.get_library(view="videos", format="unknown").json()["rows"][0]["title"], "unknown")
+
+    def test_period_pagination_and_untimed_history(self):
+        from datetime import timedelta
+
+        video = self.make_video("live", "archive", 7200)
+        self.play(video, "recent")
+        self.play(video, "older", 60, timezone.now() - timedelta(days=45))
+        rows = self.get_library(view="history", days="1", format="live").json()["rows"]
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["seconds"])
+        page = self.get_library(view="day", date=timezone.localdate().isoformat()).json()
+        self.assertEqual(len(page["rows"]), 1)
+        page = self.get_library(view="history", days="all", limit=1).json()
+        self.assertTrue(page["more"])
+        page = self.get_library(view="history", days="all", limit=1, offset=1).json()
+        self.assertFalse(page["more"])
+        self.assertEqual(page["rows"][0]["seconds"], 60)
+        self.assertEqual(self.get_library(days="month", month="invalid").status_code, 400)
+
+    def test_video_browsing_and_daily_gaps(self):
+        saved = self.make_video("saved", "regular", 0)
+        first = self.make_video("first", "regular", 820)
+        second = self.make_video("second", "short", 29)
+        self.play(first, "a", 31)
+        self.play(first, "b", 8)
+        self.play(second, "c", 9)
+        daily = self.get_library(days="7").json()["daily"]
+        self.assertEqual(len(daily), 7)
+        self.assertEqual(daily[0]["seconds"], 0)
+        self.assertEqual(daily[-1]["seconds"], 48)
+        page = self.get_library(view="videos", sort="shortest", limit=1).json()
+        self.assertEqual(page["rows"][0]["id"], second.pk)
+        self.assertTrue(page["more"])
+        page = self.get_library(view="videos", filter="rewatched", q="Channel").json()
+        self.assertEqual([row["id"] for row in page["rows"]], [first.pk])
+        page = self.get_library(view="videos", filter="missing").json()
+        self.assertEqual([row["id"] for row in page["rows"]], [saved.pk])

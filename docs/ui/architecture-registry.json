@@ -3863,6 +3863,26 @@
         }
       }
     },
+    "frontend/pages/VideoLibrary.jsx": {
+      "components": [
+        "VideoLibrary"
+      ],
+      "register": "LIBRARY",
+      "verification": {
+        "web": {
+          "status": "verified",
+          "evidence": "Desktop Chromium exercised the dashboard, nested sheets, format and month filters, history, search and advanced mode."
+        },
+        "ios": {
+          "status": "unverified",
+          "evidence": "Desktop web redesign only by request."
+        },
+        "android": {
+          "status": "unverified",
+          "evidence": "Desktop web redesign only by request."
+        }
+      }
+    },
     "frontend/pages/MusicLibrary.jsx": {
       "components": [
         "MusicLibrary"

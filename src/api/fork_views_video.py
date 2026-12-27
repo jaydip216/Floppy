@@ -7,7 +7,7 @@ from http import HTTPStatus as HTTP  # noqa: N814
 from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
-from drf_spectacular.utils import OpenApiTypes, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -26,7 +26,8 @@ from app.services import video_game_associations, youtube_game
 from app.tasks_youtube_game import lookup_youtube_game_tag
 from app.video_helpers import approved_thumbnail_url, set_channel_as_author
 
-from .helpers import check_source_type
+from .helpers import check_source_type, parse_limit_offset
+from .video_library import OPTIONS, video_library
 
 # Largest value a PositiveIntegerField column stores.
 MAX_SECONDS = 2_147_483_647
@@ -351,3 +352,21 @@ class VideoGameView(APIView):
             return Response({"detail": "Choose automatic association."}, status=HTTP.BAD_REQUEST)
         video_game_associations.reset_video_game(video)
         return Response(_game_payload(video))
+
+class VideoLibraryView(APIView):
+    """Browse the signed-in user's Video library."""
+
+    @extend_schema(
+        parameters=[
+            *(OpenApiParameter(key, str, enum=values) for key, values in OPTIONS.items()),
+            *(OpenApiParameter(key, str) for key in ("month", "channel", "date", "q")),
+            *(OpenApiParameter(key, int) for key in ("id", "limit", "offset")),
+        ],
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    def get(self, request):
+        """Return the requested page of personal video activity."""
+        limit, offset, error = parse_limit_offset(request)
+        if error is not None:
+            return error
+        return Response(video_library(request.user, request.query_params, limit, offset))

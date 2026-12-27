@@ -713,6 +713,23 @@ class MediaListViewTests(TestCase):
             self.assertNotIn("music", model)
             self.assertContains(response, "restoreFiltersIfNeeded")
 
+    def test_video_dashboard_preserves_filtered_and_advanced_library(self):
+        url = reverse("medialist", args=[MediaTypes.VIDEO.value])
+        response = self.client.get(
+            url, {"status": "All", "org.htmx.cache-buster": "true"},
+            headers={"HX-Request": "true", "HX-Boosted": "true"},
+        )
+        self.assertEqual(
+            response.context["library_page_model"]["video"]["url"],
+            reverse("api_video_library"),
+        )
+        self.assertNotContains(response, "restoreFiltersIfNeeded")
+        for params in ({"advanced": "1"}, {"video_format": "short"}, {"status": "completed"}):
+            with self.subTest(params=params):
+                response = self.client.get(url, params)
+                self.assertNotIn("video", response.context["library_page_model"])
+                self.assertContains(response, "restoreFiltersIfNeeded")
+
     def test_music_media_list_uses_canonical_artist_links(self):
         """Music list should render artist cells with canonical shared-detail URLs."""
         artist = Artist.objects.create(name="List Artist")

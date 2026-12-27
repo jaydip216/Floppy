@@ -27,6 +27,11 @@ and `docs/architecture/ui-design-layouts.md`; `docs/ui/design-index.json` maps t
 to families, owners, layouts and proposed capabilities, and
 `scripts/ui_design.mjs` prints them for `ui:find` and `ui:plan`.
 
+The default web Video library uses `frontend/pages/VideoLibrary.jsx` and
+`src/api/video_library.py`. The latter aggregates the viewer's library and plays
+for `/api/v1/video/library/` using the shared video duration resolver and stored
+format classification. Explicit filters and advanced mode use the media list.
+
 The default Music library lives in `frontend/pages/MusicLibrary.jsx`.
 `src/api/fork_views_music.py` serves `/api/v1/music/library/` using
 `src/app/music_library.py` for user-scoped credit grouping, listening history,

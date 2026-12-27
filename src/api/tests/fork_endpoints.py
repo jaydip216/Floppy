@@ -43,6 +43,7 @@ def get_fork_endpoint_cases() -> list[EndpointCase]:
             args=("tv", "tmdb", 1, 1, 1),
         ),
         EndpointCase("get", "api_task_status", args=("some-task-id",)),
+        EndpointCase("get", "api_video_library"),
         EndpointCase("get", "api_music_library"),
         EndpointCase("post", "api_music_library", payload={"key": "track:1", "favourite": True}),
         EndpointCase("get", "api_music_artists"),
