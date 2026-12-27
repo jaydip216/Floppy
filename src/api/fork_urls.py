@@ -521,6 +521,7 @@ urlpatterns = [
         fork_views.TaskStatusView.as_view(),
         name="api_task_status",
     ),
+    re_path(r"^video/library/?$", fork_views_video.VideoLibraryView.as_view(), name="api_video_library"),
     re_path(
         r"^music/library/?$",
         fork_views_music.MusicLibraryView.as_view(),

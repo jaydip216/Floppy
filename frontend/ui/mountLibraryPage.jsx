@@ -1,5 +1,6 @@
 import React from 'react';
 import { mountRoot } from '../settings/root';
+import { VideoLibrary } from '../pages/VideoLibrary';
 import { MusicLibrary } from '../pages/MusicLibrary';
 import { LibraryPageView } from '../pages/LibraryPageView';
 import { PageSlot, collectPageSlots } from './PageSlot.web';
@@ -56,37 +57,57 @@ function musicRequest({ url, csrf }) {
   };
 }
 
-function musicNavigation() {
+function libraryNavigation(key = 'music') {
   return {
-    initial: window.history.state?.music,
-    push(music, previous) {
-      window.history.replaceState({ ...window.history.state, music: previous }, '');
-      window.history.pushState({ music }, '');
+    initial: window.history.state?.[key],
+    push(next, previous) {
+      window.history.replaceState({ ...window.history.state, [key]: previous }, '');
+      window.history.pushState({ [key]: next }, '');
     },
     back: () => window.history.back(),
     subscribe(listener) {
-      const change = event => listener(event.state?.music);
+      const change = event => listener(event.state?.[key]);
       window.addEventListener('popstate', change);
       return () => window.removeEventListener('popstate', change);
     },
   };
 }
 
-function MusicAdapter({ host, config }) {
-  const request = React.useMemo(() => musicRequest(config), [config]);
-  const navigation = React.useMemo(musicNavigation, []);
-  // Retain the server library until the shared screen has mounted successfully.
+function useHideLibrarySlots(host) {
+  // Keep the existing library visible until the replacement mounts.
   React.useLayoutEffect(() => {
     const slots = Object.values(collectPageSlots(host));
     slots.forEach(slot => { slot.hidden = true; });
     return () => slots.forEach(slot => { slot.hidden = false; });
   }, [host]);
+}
+
+function VideoAdapter({ host, config }) {
+  const navigation = React.useMemo(() => libraryNavigation('video'), []);
+  const request = React.useCallback(async (query, signal) => {
+    const url = new URL(config.url, window.location.href);
+    url.search = new URLSearchParams(query);
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error('Could not load your video library.');
+    return response.json();
+  }, [config.url]);
+  useHideLibrarySlots(host);
+  // The desktop web rollout uses the existing advanced library for bulk actions.
+  return <VideoLibrary request={request} palette={palette} navigation={navigation}
+    onAdvanced={() => window.location.assign('?advanced=1')} />;
+}
+
+function MusicAdapter({ host, config }) {
+  const request = React.useMemo(() => musicRequest(config), [config]);
+  const navigation = React.useMemo(libraryNavigation, []);
+  useHideLibrarySlots(host);
   return <MusicLibrary palette={palette} request={request}
     resolveImage={src => src} navigation={navigation}
     onAdvanced={() => window.location.assign('?subview=artists')} />;
 }
 
 export function mountLibraryPage(host, props) {
+  if (props?.video) return mountRoot(host, <VideoAdapter host={host} config={props.video} />);
   if (props?.music) {
     return mountRoot(host, <MusicAdapter host={host} config={props.music} />);
   }

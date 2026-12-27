@@ -3805,17 +3805,20 @@ def media_list(request, media_type):
             PodcastShowTracker.objects.filter(user=request.user), name_field="show__title"
         )
 
+    # Boosted sidebar navigation adds a transport parameter, not a filter.
+    if media_type in (MediaTypes.MUSIC.value, MediaTypes.VIDEO.value) and (
+        set(request.GET) <= {"status", "org.htmx.cache-buster"}
+        and all(value.lower() == "all" for value in request.GET.getlist("status"))
+    ):
+        context["library_page_model"][media_type] = {
+            "url": reverse(f"api_{media_type}_library"),
+        }
+        if media_type == MediaTypes.MUSIC.value:
+            context["library_page_model"]["music"]["csrf"] = get_token(request)
+
     if media_type == MediaTypes.MUSIC.value:
         from app.models import AlbumTracker
 
-        # Boosted sidebar navigation adds a transport parameter, not a filter.
-        if set(request.GET) <= {"status", "org.htmx.cache-buster"} and all(
-            value.lower() == "all" for value in request.GET.getlist("status")
-        ):
-            context["library_page_model"]["music"] = {
-                "url": reverse("api_music_library"),
-                "csrf": get_token(request),
-            }
         context["current_subview"] = music_subview
 
         if music_subview == "albums":
